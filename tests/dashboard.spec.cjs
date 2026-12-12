@@ -82,7 +82,7 @@ test("keyboard tabs remain reachable with large text and reduced motion", async 
 test("command palette finds a running menu bar app", async ({ page }) => {
   await page.goto("/index.html#mock");
   await page.keyboard.press("Meta+k");
-  await page.getByRole("textbox", { name: "Search commands" }).fill("Xcode");
+  await page.getByRole("combobox", { name: "Search commands" }).fill("Xcode");
   await expect(page.getByRole("option", { name: /Xcode/ })).toBeVisible();
 });
 
@@ -224,4 +224,27 @@ test("hide icons keeps unsorted apps visible and hides only the picked ones", as
   await expect(lanes.nth(2).getByText("Spotify")).toBeVisible();
   await lanes.nth(0).locator(".achip", { hasText: "Tailscale" }).getByRole("button", { name: /^Move to / }).click();
   await expect(lanes.nth(1).getByText("Tailscale")).toBeVisible();
+});
+
+test("command palette announces the highlighted command with arrow keys", async ({ page }) => {
+  await page.goto("/index.html#mock");
+  await page.keyboard.press("Meta+k");
+  const input = page.getByRole("combobox", { name: "Search commands" });
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAttribute("aria-controls", "cmdk-list");
+  await expect(input).toHaveAttribute("aria-activedescendant", "cmdk-o0");
+  await expect(page.locator("#cmdk-o0")).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowDown");
+  await expect(input).toHaveAttribute("aria-activedescendant", "cmdk-o1");
+  await expect(page.locator("#cmdk-o1")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#cmdk-o0")).toHaveAttribute("aria-selected", "false");
+  await input.fill("zzqx");
+  await expect(page.getByText("No matching command")).toBeVisible();
+  await expect(input).not.toHaveAttribute("aria-activedescendant", /.+/);
+});
+
+test("shortcut buttons name the action and the current keys", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Shortcuts", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Open the dashboard shortcut: ⌥⌘/ })).toBeVisible();
 });

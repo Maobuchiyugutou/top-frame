@@ -569,7 +569,7 @@
   };
   function palette() {
     const app = $(".app"); if (!app || $(".cmdk", app)) return;
-    const box = tpl(`<div class="cmdk" role="dialog" aria-label="Commands"><div class="cmdk-p"><div class="cmdk-q">${icon("search")}<input type="text" placeholder="Search commands" aria-label="Search commands" spellcheck="false"><kbd>esc</kbd></div><div class="cmdk-l" role="listbox"></div></div></div>`);
+    const box = tpl(`<div class="cmdk" role="dialog" aria-label="Commands"><div class="cmdk-p"><div class="cmdk-q">${icon("search")}<input type="text" role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-autocomplete="list" placeholder="Search commands" aria-label="Search commands" spellcheck="false"><kbd>esc</kbd></div><div class="cmdk-l" id="cmdk-list" role="listbox" aria-label="Matching commands"></div></div></div>`);
     // Most used first; a search also matches keywords and aliases, and use breaks ties.
     const freq = cmdFreq(); const portable = document.documentElement.classList.contains("portable");
     let all = COMMANDS().filter((c) => !portable || !MAC_ACTIONS.some(([, label]) => label === c[2]) && !/^(Hide menu bar|Reveal hidden|Show every icon|Settings › Lid action)/.test(c[2])).map((c, i) => [c, i]).sort((a, b) => (freq[b[0][2]] || 0) - (freq[a[0][2]] || 0) || a[1] - b[1]).map(([c]) => c);
@@ -586,12 +586,15 @@
       shown = t ? all.map((c) => [score(t, c), c]).filter(([s]) => s !== null).sort((a, b) => a[0] - b[0]).map(([, c]) => c) : all;
       sel = Math.min(sel, Math.max(0, shown.length - 1));
       list.replaceChildren(...(shown.length ? shown.map(([ico, c, label, hint], i) => {
-        const b = tpl(`<button class="cmdk-i${i === sel ? " on" : ""}" role="option"><span class="ib" style="--a:var(${c})">${icon(ico)}</span><span class="grow"></span>${hint ? `<kbd>${hint}</kbd>` : ""}</button>`);
+        const b = tpl(`<button class="cmdk-i${i === sel ? " on" : ""}" role="option" id="cmdk-o${i}" aria-selected="${i === sel}"><span class="ib" style="--a:var(${c})">${icon(ico)}</span><span class="grow"></span>${hint ? `<kbd>${hint}</kbd>` : ""}</button>`);
         $(".grow", b).textContent = label; b.addEventListener("click", () => run(i)); b.addEventListener("pointermove", () => { if (sel !== i) { sel = i; mark(); } });
         return b;
       }) : [el("div", "empty", "No matching command")]));
+      aim();
     };
-    const mark = () => $$(".cmdk-i", list).forEach((b, i) => { b.classList.toggle("on", i === sel); if (i === sel) b.scrollIntoView({ block: "nearest" }); });
+    // The focused input names the highlighted option, so arrow keys are announced.
+    const aim = () => { const on = list.children[sel]; if (on?.id) q.setAttribute("aria-activedescendant", on.id); else q.removeAttribute("aria-activedescendant"); };
+    const mark = () => { $$(".cmdk-i", list).forEach((b, i) => { b.classList.toggle("on", i === sel); b.setAttribute("aria-selected", String(i === sel)); if (i === sel) b.scrollIntoView({ block: "nearest" }); }); aim(); };
     const close = () => { box.classList.add("out"); setTimeout(() => box.remove(), 160); };
     const run = (i) => { const c = shown[i]; if (!c) return; close(); cmdUsed(c[2]); c[4](); };
     q.addEventListener("input", () => { sel = 0; draw(); });
@@ -2240,7 +2243,8 @@
     S.hotkeys = S.hotkeys || {};
     const rows = ctxData.hotkeys.map((h) => {
       const b = el("button", "keyrec"), cur = () => (h.id in S.hotkeys ? S.hotkeys[h.id] : h.default);
-      const draw = () => { b.textContent = accelText(cur()); b.classList.remove("rec"); };
+      // The button shows only the keys, so its name carries the action too.
+      const draw = () => { b.textContent = accelText(cur()); b.setAttribute("aria-label", `${h.what} shortcut: ${b.textContent}`); b.classList.remove("rec"); };
       const stop = () => { document.removeEventListener("keydown", onKey, true); draw(); };
       const onKey = (e) => {
         e.preventDefault(); e.stopPropagation();

@@ -4,6 +4,24 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.1.4
+
+**An accessibility pass on the dashboard.** Screen readers follow the command palette and name the
+shortcut buttons.
+
+### Fixed
+
+- The command palette is a real combobox: its input names the highlighted command as the arrow keys
+  move, and each command reports whether it is selected. Before, arrow-key selection was silent to
+  VoiceOver.
+- Each shortcut button in Settings › Shortcuts is named with its action and current keys, not just
+  the keys.
+
+### Checked
+
+- Every icon-only button already has a name, focus rings show on every control, and Reduce Motion,
+  Increase Contrast and 200 % text keep the tabs and controls reachable.
+
 ## 2.1.3
 
 **A bug-fix release.** A calmer reveal, honest action results, safer saves and a plugin run that
