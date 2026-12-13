@@ -333,7 +333,7 @@ test("destructive actions use in-app confirmations without browser dialogs", asy
   let dialog = page.getByRole("dialog", { name: "Force-kill process?" });
   await expect(dialog.getByText(/Unsaved work may be lost/)).toBeVisible();
   await dialog.getByRole("button", { name: "Force-kill" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Xcode: kill" })).toBeVisible();
+  await expect(page.locator("#toast")).toHaveText("Xcode: kill");
 
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "About" }).click();
