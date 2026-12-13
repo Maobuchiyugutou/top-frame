@@ -38,4 +38,4 @@ macOS 27 hides menu bar items per app with a private "assessment mode" assertion
 
 ## RPC
 
-`rpc.rs` serves `{"cmd": ..., "args": ...}` on `$TMPDIR/topframe.sock` (mode 0600). `app::dispatch` is the single place that implements commands; the UI process, the command line and `barwatch://` URLs all go through it. The same socket doubles as the single-instance guard.
+`rpc.rs` serves `{"cmd": ..., "args": ...}` on a Unix socket (mode 0600): `$TMPDIR/topframe.sock` on macOS and a UID-scoped `topframe-<uid>.sock` in the temp directory on Linux. `app::dispatch` is the single place that implements commands; the UI process, the command line and `barwatch://` URLs all go through it. The same socket doubles as the single-instance guard.

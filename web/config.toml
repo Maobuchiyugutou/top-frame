@@ -6,6 +6,6 @@ minify_html = true
 build_search_index = false
 
 [extra]
-# Bumped by the release workflow; every download link is built from it.
-version = "2.1.2"
+# Fallback to the current published release; Pages refreshes this from GitHub before each build.
+version = "2.5.2"
 repo = "https://github.com/OLLAMA123/top-frame"

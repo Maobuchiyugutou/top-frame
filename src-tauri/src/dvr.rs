@@ -77,6 +77,8 @@ pub struct BatteryDay {
 #[derive(Default)]
 pub struct Recorder {
     bucket: Option<u64>,
+    /// A capped segment is not retried until its UTC segment day changes.
+    capped_day: Option<u64>,
     date: Option<String>,
     pruned_day: Option<u64>,
     marks: u8,
@@ -95,6 +97,7 @@ impl Recorder {
 
     pub fn record(&mut self, dir: &Path, now: u64, s: &Snapshot, outage: bool) -> io::Result<()> {
         let bucket = now / 10;
+        let day = now / DAY;
         let marks =
             u8::from(s.cpu > 90.0) | (u8::from(s.thermal >= 2) << 1) | (u8::from(s.mem_pressure >= 3) << 2) | (u8::from(outage) << 3);
         self.pending_marks |= marks & !self.marks;
@@ -102,30 +105,54 @@ impl Recorder {
         if self.bucket == Some(bucket) {
             return Ok(());
         }
-        let new_marks = self.pending_marks;
         fs::create_dir_all(dir)?;
-        let label = ["High CPU", "Thermal pressure", "Critical memory pressure", "Network outage"];
+        if self.capped_day != Some(day) {
+            self.capped_day = None;
+        }
         let battery = s.battery.as_ref();
-        let top = self.top.take();
-        let sample = Bucket {
-            ts: bucket * 10,
-            cpu: s.cpu,
-            gpu: s.gpu,
-            mem: s.mem_used,
-            read: s.disk_read,
-            write: s.disk_write,
-            down: s.net_down,
-            up: s.net_up,
-            battery: battery.map(|b| b.percent),
-            temp: s.cpu_temp,
-            system_watts: s.sensors.as_ref().and_then(|sensor| sensor.system_w),
-            charger_watts: battery.and_then(|b| b.sys_mw).map(|mw| mw as f32 / 1000.0),
-            top: top.as_ref(),
-            marks: label.into_iter().enumerate().filter_map(|(i, name)| (new_marks & (1 << i) != 0).then_some(name)).collect(),
-        };
-        append(&segment(dir, now), &sample)?;
-        self.bucket = Some(bucket);
-        self.pending_marks = 0;
+        let mut sample_error = None;
+        if self.capped_day == Some(day) {
+            // The file cannot accept more data today. Keep the bucket and daily housekeeping up
+            // to date without rebuilding/serializing a row on every sampler tick.
+            self.bucket = Some(bucket);
+            self.top = None;
+            self.pending_marks = 0;
+        } else {
+            let new_marks = self.pending_marks;
+            let label = ["High CPU", "Thermal pressure", "Critical memory pressure", "Network outage"];
+            let top = self.top.take();
+            let sample = Bucket {
+                ts: bucket * 10,
+                cpu: s.cpu,
+                gpu: s.gpu,
+                mem: s.mem_used,
+                read: s.disk_read,
+                write: s.disk_write,
+                down: s.net_down,
+                up: s.net_up,
+                battery: battery.map(|b| b.percent),
+                temp: s.cpu_temp,
+                system_watts: s.sensors.as_ref().and_then(|sensor| sensor.system_w),
+                charger_watts: battery.and_then(|b| b.sys_mw).map(|mw| mw as f32 / 1000.0),
+                top: top.as_ref(),
+                marks: label.into_iter().enumerate().filter_map(|(i, name)| (new_marks & (1 << i) != 0).then_some(name)).collect(),
+            };
+            match append(&segment(dir, now), &sample) {
+                Ok(()) => {
+                    self.bucket = Some(bucket);
+                    self.pending_marks = 0;
+                }
+                Err(e) => {
+                    if e.to_string() == "recording reached its size cap" {
+                        self.capped_day = Some(day);
+                        self.bucket = Some(bucket);
+                        self.pending_marks = 0;
+                    }
+                    // Other I/O errors leave the bucket unset so the next tick retries it.
+                    sample_error = Some(e);
+                }
+            }
+        }
         if let Some(b) = battery {
             let date = history::local_date(now);
             if self.date.as_deref() != Some(date.as_str()) {
@@ -145,26 +172,25 @@ impl Recorder {
                 self.date = Some(date);
             }
         }
-        let day = now / DAY;
         if self.pruned_day != Some(day) {
             self.pruned_day = Some(day);
             if let Ok(files) = fs::read_dir(dir) {
                 for file in files.flatten() {
-                    if let Some(day) = file
+                    if let Some(file_day) = file
                         .file_name()
                         .to_str()
                         .and_then(|name| name.strip_prefix("dvr-"))
                         .and_then(|name| name.strip_suffix(".jsonl"))
                         .and_then(|n| n.parse::<u64>().ok())
                     {
-                        if day < (now / DAY).saturating_sub(1) {
+                        if file_day < day.saturating_sub(1) {
                             let _ = fs::remove_file(file.path());
                         }
                     }
                 }
             }
         }
-        Ok(())
+        sample_error.map_or(Ok(()), Err)
     }
 }
 
@@ -213,15 +239,21 @@ pub fn disk_history(dir: &Path) -> io::Result<Vec<DiskDay>> {
     rows(&dir.join("disk_history.jsonl"))
 }
 
+fn disk_health_recorded_today(history: &[DiskDay], today: &str) -> bool {
+    history.iter().any(|v| v.date == today)
+}
+
 pub fn record_disk_health(dir: &Path) -> io::Result<bool> {
     let today = history::local_date(history::unix_now());
-    let list = crate::tools::run_timeout("/usr/sbin/diskutil", &["list", "-plist", "internal", "physical"], 5).unwrap_or_default();
-    let Some(device) = crate::system::parse_whole_disks(&list).into_iter().next() else { return Ok(false) };
     let history = disk_history(dir)?;
-    let old = history.iter().rev().find(|v| v.device == device);
-    if old.is_some_and(|v| v.date == today) {
+    // Only the first internal physical disk is recorded. If today's row already exists, avoid
+    // spawning diskutil just to rediscover the same device and reject a duplicate.
+    if disk_health_recorded_today(&history, &today) {
         return Ok(false);
     }
+    let list = crate::tools::run_timeout("/usr/sbin/diskutil", &["list", "-plist", "internal", "physical"], 5).unwrap_or_default();
+    let Some(device) = crate::system::parse_whole_disks(&list).into_iter().next() else { return Ok(false) };
+    let old = history.iter().rev().find(|v| v.device == device);
     let path = format!("/dev/{device}");
     let status = crate::tools::smart_status();
     let mut stat = DiskDay { date: today, device, status, written: None, written_delta: None, wear_used_pct: None };
@@ -333,6 +365,42 @@ mod tests {
         let rows = timeline(&dir, 20, 1440).unwrap();
         assert_eq!(rows[1]["marks"], serde_json::json!(["High CPU", "Network outage"]));
         assert_eq!(rows[2]["marks"], serde_json::json!([]));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn disk_health_day_guard_skips_existing_rows_before_system_probes() {
+        let row = DiskDay {
+            date: "2026-12-13".into(),
+            device: "disk0".into(),
+            status: None,
+            written: None,
+            written_delta: None,
+            wear_used_pct: None,
+        };
+        assert!(disk_health_recorded_today(&[row], "2026-12-13"));
+        assert!(!disk_health_recorded_today(&[], "2026-12-13"));
+    }
+
+    #[test]
+    fn a_full_day_segment_is_not_retried_and_pruning_still_runs() {
+        let dir = std::env::temp_dir().join(format!("topframe-dvr-cap-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let now = 2 * DAY + 1;
+        let current = segment(&dir, now);
+        OpenOptions::new().write(true).create(true).open(&current).unwrap().set_len(MAX_FILE).unwrap();
+        let old = dir.join("dvr-0.jsonl");
+        fs::write(&old, b"old").unwrap();
+        let mut recorder = Recorder::default();
+        let error = recorder.record(&dir, now, &Snapshot::default(), false).unwrap_err();
+        assert_eq!(error.to_string(), "recording reached its size cap");
+        assert_eq!(recorder.capped_day, Some(now / DAY));
+        assert_eq!(recorder.pruned_day, Some(now / DAY));
+        assert!(!old.exists(), "pruning must not wait for a successful append");
+        assert!(recorder.record(&dir, now + 5, &Snapshot::default(), false).is_ok());
+        assert!(recorder.record(&dir, now + 10, &Snapshot::default(), false).is_ok());
+        assert_eq!(fs::metadata(current).unwrap().len(), MAX_FILE);
         fs::remove_dir_all(dir).unwrap();
     }
 

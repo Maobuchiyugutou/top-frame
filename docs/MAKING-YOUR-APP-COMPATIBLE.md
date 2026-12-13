@@ -221,7 +221,8 @@ bridge looks —
 
 ## 6. Step 4 — test
 
-After typing the code, enable it on the card and press **Run now**. What to look for:
+After typing the code, enable it on the card; it will run automatically every 30 seconds, including
+with the dashboard closed. Press **Run now** to trigger an immediate extra run. What to look for:
 
 - `exitCode` is `0`, and the first dropdown line is your `state` output.
 - The `Open <App>` row has an `href`. If it is greyed out, the scheme is missing — see Step 2.
@@ -339,7 +340,8 @@ the card, and that the binary runs from a plain shell.
 **The run times out.** The state command is starting the GUI or doing slow I/O. Read a cache file;
 the generated bridge allows 8 s.
 
-**Nothing runs at all.** Plugins install **disabled**. Enable it, then press **Run now**.
+**Nothing runs at all.** Plugins install **disabled**. Enable it to schedule runs at the configured
+interval; press **Run now** if you need to test immediately.
 
 ---
 

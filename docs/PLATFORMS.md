@@ -73,9 +73,10 @@ shows both.
 
 ## How the Windows and Linux pieces work
 
-- **IPC.** macOS and Linux keep the Unix socket in the per-user temp folder (mode 0600). Windows
-  listens on `127.0.0.1` on a random port and writes the port and a random 256-bit token to an
-  endpoint file in the per-user temp folder. Every connection must send the token first. See
+- **IPC.** macOS uses a Unix socket in its per-user temp folder (mode 0600); Linux uses a UID-scoped
+  socket filename because `/tmp` is shared. Windows listens on `127.0.0.1` on a random port and
+  writes the port and a random 256-bit token to an endpoint file in the per-user temp folder. Every
+  connection must send the token first. See
   `docs/SECURITY_ARCHITECTURE.md`.
 - **Keep awake.** On Windows the sleep block is held by a copy of the app started with
   `--keep-awake`, which ends when the app stops it. On Linux it is `systemd-inhibit` around `sleep`.

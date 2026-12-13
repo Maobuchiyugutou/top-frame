@@ -249,7 +249,17 @@ pub fn parse_tmutil(text: &str) -> Backup {
                 .map(|v| v.trim().trim_end_matches(';').trim_matches('"').to_string())
         })
     };
-    let percent = val("Percent").or_else(|| val("FractionOfProgressBar")).and_then(|p| p.parse::<f64>().ok()).map(|p| p * 100.0);
+    let progress = |value: String| {
+        let p = value.parse::<f64>().ok()?;
+        if !p.is_finite() || p < 0.0 {
+            return None;
+        }
+        // tmutil normally reports a fraction (0.42); `Percent` can also be a whole
+        // percentage, and -1 is its documented "not measurable yet" sentinel.
+        let percent = if p <= 1.0 { p * 100.0 } else { p };
+        Some(percent.clamp(0.0, 100.0))
+    };
+    let percent = val("Percent").and_then(progress).or_else(|| val("FractionOfProgressBar").and_then(progress));
     Backup { running: val("Running").is_some_and(|r| r == "1"), phase: val("BackupPhase").unwrap_or_default(), percent }
 }
 
@@ -430,6 +440,9 @@ mod tests {
         assert!(tm.running && tm.phase == "Copying" && tm.percent.is_some_and(|p| (p - 42.0).abs() < 1e-9));
         assert_eq!(parse_tmutil("Percent = \"1\";").percent, Some(100.0));
         assert_eq!(parse_tmutil("FractionOfProgressBar = \"0.42\";").percent, Some(42.0));
+        assert_eq!(parse_tmutil("Percent = \"-1\";").percent, None, "tmutil uses -1 while progress is not measurable");
+        assert_eq!(parse_tmutil("Percent = \"42\";").percent, Some(42.0));
+        assert_eq!(parse_tmutil("Percent = \"101\";").percent, Some(100.0));
         assert_eq!(parse_route_interface("route to: default\n interface: utun4\n"), Some("utun4".into()));
         assert!(!parse_tmutil("{\n    Running = 0;\n}").running);
         let plist = "<dict><key>AllDisks</key><array><string>disk4</string><string>disk4s1</string></array><key>WholeDisks</key><array><string>disk4</string><string>disk6</string></array></dict>";

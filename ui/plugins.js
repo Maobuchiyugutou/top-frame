@@ -7,7 +7,7 @@
   async function render(container, call) {
     container.replaceChildren();
     const heading = el("div", "plugin-head");
-    const intro = el("p", "muted", "Type an app's code (e.g. kiosk) to write its menu-bar bridge locally — nothing is downloaded. Or install from a local folder, the gallery, or pasted JSON. Plugins stay off until enabled; each run requires an explicit click.");
+    const intro = el("p", "muted", "Type an app's code (e.g. kiosk) to write its menu-bar bridge locally — nothing is downloaded. Or install from a local folder, the gallery, or pasted JSON. Plugins stay off until enabled. Enabling schedules runs at the configured interval, even with the dashboard closed; Run now triggers an extra immediate run. Network-enabled plugins can make requests during those runs.");
     const refresh = button("Refresh", load);
     const browse = button("Gallery", loadGallery);
     // The developer guide for wrapping your own app lives on GitHub; open it in the browser.
@@ -99,7 +99,10 @@
         details.append(fields, button("Save environment", async () => { const env = Object.fromEntries(Object.entries(values).filter(([,input]) => input.clear.checked || input.value !== "").map(([key,input]) => [key, input.clear.checked ? null : input.value])); const r = await call("plugin_set_env", { id: plugin.id, values: env }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.className = "msg"; message.textContent = "Environment saved"; Object.values(values).forEach((input) => { input.value = ""; input.clear.checked = false; input.disabled = false; }); } })); item.append(details);
       }
       const actions = el("div", "plugin-actions");
-      actions.append(button("Run now", async () => { message.className = "msg"; message.textContent = `Running ${plugin.name}…`; const r = await call("plugin_run", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { const out = r.output || "Plugin ran with no output"; message.textContent = out.slice(0, 2000); load(); } }), button("Remove", async () => { const r = await call("plugin_remove", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.textContent = `${plugin.name} removed`; load(); } }, true));
+      actions.append(button("Run now", async () => { message.className = "msg"; message.textContent = `Running ${plugin.name}…`; const r = await call("plugin_run", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { const out = r.output || "Plugin ran with no output"; message.textContent = out.slice(0, 2000); load(); } }), button("Remove", async () => {
+        if (!(await window.TopFrameDialogs.confirm(`Remove ${plugin.name}? Its script, saved environment values and history will be permanently deleted.`, { title: "Remove plugin?", confirmLabel: "Remove", danger: true }))) return;
+        const r = await call("plugin_remove", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } else { message.textContent = `${plugin.name} removed`; load(); }
+      }, true));
       item.append(actions); return item;
     }
     await load();

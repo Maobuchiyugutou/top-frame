@@ -29,7 +29,9 @@ pub const HOTKEYS: [(&str, &str, &str); 8] = [
     ("folder_cycle", "", "Cycle menu bar folders"),
 ];
 /// Tray menu entries that can be left out (Dimble's right-click menu card).
-pub const MENU_ITEMS: [&str; 10] = ["stats", "copy", "numbers", "hide", "awake", "powerbank", "lid", "timer", "pause", "sparkline"];
+pub const MENU_ITEMS: [&str; 11] = [
+    "stats", "copy", "numbers", "hide", "awake", "powerbank", "lid", "schedule", "timer", "pause", "sparkline",
+];
 /// Dashboard backdrop: opaque (small), classic blur or real Liquid Glass (macOS 26+); the two translucent ones need a transparent page, which costs GPU memory.
 pub const ALERT_SOUNDS: &[&str] = &["Basso", "Glass", "Ping", "Pop", "Sosumi", "Submarine", "Tink"];
 pub const MATERIALS: [&str; 1] = ["solid"];
@@ -1094,7 +1096,7 @@ mod tests {
             loss_warn_pct: 50,
             loss_bad_pct: 5,
             sep_opacity: 0,
-            menu_hide: vec!["timer".into(), "bogus".into()],
+            menu_hide: vec!["timer".into(), "schedule".into(), "bogus".into()],
             ..Default::default()
         };
         s.hotkeys.insert("awake".into(), "Alt+Cmd+KeyW".into());
@@ -1106,7 +1108,7 @@ mod tests {
         s.alerts.quiet_from = 30;
         s.sanitize();
         assert_eq!((s.loss_warn_pct, s.loss_bad_pct, s.sep_opacity), (50, 50, 10));
-        assert_eq!(s.menu_hide, vec!["timer"]);
+        assert_eq!(s.menu_hide, vec!["timer", "schedule"]);
         assert_eq!(s.hotkeys.len(), 1);
         assert_eq!((s.awake.schedule_days.clone(), s.awake.schedule_to), (vec![0, 2], 1440));
         assert_eq!((s.alerts.break_min, s.alerts.quiet_from), (10, 23));

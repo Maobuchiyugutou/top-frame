@@ -7,7 +7,7 @@ use crate::{cycles, history, mach, wifi::Wifi};
 use serde::Serialize;
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Instant,
 };
 use sysinfo::{
@@ -133,7 +133,9 @@ pub struct Snapshot {
     pub ecores: u32,
     pub load: [f64; 3],
     pub cpu_hist: Arc<[f32]>,
+    /// Legacy CPU-only timestamp field kept for older UI clients.
     pub hist_times: Arc<[u64]>,
+    pub cpu_hist_times: Arc<[u64]>,
     pub mem_used: u64,
     pub mem_total: u64,
     pub mem_app: u64,
@@ -146,6 +148,7 @@ pub struct Snapshot {
     /// 0 unknown, 1 normal, 2 warning, 3 critical.
     pub mem_pressure: u8,
     pub mem_hist: Arc<[f32]>,
+    pub mem_hist_times: Arc<[u64]>,
     pub gpu: Option<f32>,
     pub gpu_name: Option<String>,
     pub gpu_hist: Arc<[f32]>,
@@ -158,7 +161,9 @@ pub struct Snapshot {
     pub net_down: f64,
     pub net_up: f64,
     pub down_hist: Arc<[f32]>,
+    pub down_hist_times: Arc<[u64]>,
     pub up_hist: Arc<[f32]>,
+    pub up_hist_times: Arc<[u64]>,
     pub session_down: u64,
     pub session_up: u64,
     pub today_down: u64,
@@ -245,6 +250,8 @@ pub struct Sampler {
     session: (u64, u64),
     usage: history::Usage,
     usage_path: PathBuf,
+    /// Latest in-memory totals for a synchronous graceful-shutdown checkpoint.
+    usage_checkpoint: Option<Arc<Mutex<history::Usage>>>,
     usage_saved: Instant,
     batt: Option<iokit::Battery>,
     cycles: cycles::Tracker,
@@ -332,8 +339,8 @@ pub fn ifaces() -> Vec<Iface> {
     // Every interface's MTU, taken from whichever entry carries `if_data`.
     let mut mtus: Vec<(String, u32)> = vec![];
     let mut head = std::ptr::null_mut();
-    // SAFETY: the list is only read until `freeifaddrs`; `sa_family` says which sockaddr each
-    // address is, and both are at least as large as the struct read.
+    // SAFETY: the list is only read until `freeifaddrs`; `sa_family` identifies each sockaddr,
+    // and on macOS AF_LINK entries associate `ifa_data` with `libc::if_data`.
     unsafe {
         if libc::getifaddrs(&mut head) != 0 {
             return out;
@@ -345,20 +352,19 @@ pub fn ifaces() -> Vec<Iface> {
             if a.ifa_addr.is_null() {
                 continue;
             }
-            // `if_data` carries the MTU, and on macOS only the `AF_LINK` entry has it — a utun
-            // tunnel reports its MTU there while its IPv4 entry has no `if_data` at all, which is
-            // why reading it per address left the tunnel without one. ifi_mtu sits at offset 8
-            // (eight u8 flags, then the u32) in the host's own byte order: checked against
-            // `ifconfig`, en0 reads 1500 and utun4 1420. Out-of-range means the offset is wrong, so
-            // the value is dropped rather than shown.
+            let family = (*a.ifa_addr).sa_family as libc::c_int;
+            // `ifa_data` is only a `struct if_data` for AF_LINK entries. Read the typed MTU
+            // field only after checking the address family; the IPv4/IPv6 entries may carry
+            // unrelated data pointers (or none at all).
             let iname = std::ffi::CStr::from_ptr(a.ifa_name).to_string_lossy().into_owned();
-            if !a.ifa_data.is_null() {
-                let mtu = std::ptr::read_unaligned((a.ifa_data as *const u8).add(8).cast::<u32>());
+            if family == libc::AF_LINK && !a.ifa_data.is_null() {
+                let data = &*a.ifa_data.cast::<libc::if_data>();
+                let mtu = data.ifi_mtu;
                 if mtu > 0 && mtu <= 65_535 && !mtus.iter().any(|(n, _)| n == &iname) {
                     mtus.push((iname, mtu));
                 }
             }
-            let ip = match (*a.ifa_addr).sa_family as libc::c_int {
+            let ip = match family {
                 libc::AF_INET => IpAddr::V4(Ipv4Addr::from(
                     std::ptr::read_unaligned(a.ifa_addr.cast::<libc::sockaddr_in>()).sin_addr.s_addr.to_ne_bytes(),
                 )),
@@ -398,6 +404,11 @@ pub fn ifaces() -> Vec<Iface> {
     vec![]
 }
 
+fn same_volume_mount(existing: &Vol, mount: &str) -> bool {
+    existing.mount == mount
+        || matches!(mount, "/" | "/System/Volumes/Data") && matches!(existing.mount.as_str(), "/" | "/System/Volumes/Data")
+}
+
 fn volumes(disks: &Disks) -> Vec<Vol> {
     let mut out: Vec<Vol> = vec![];
     for d in disks.iter() {
@@ -412,7 +423,9 @@ fn volumes(disks: &Disks) -> Vec<Vol> {
         } else {
             d.name().to_string_lossy().into_owned()
         };
-        if out.iter().any(|v| v.name == name && v.total == d.total_space()) {
+        // Mount paths distinguish two real volumes even when both are named "Untitled" and
+        // report the same capacity. Only collapse duplicate reports of the same mount.
+        if out.iter().any(|v| same_volume_mount(v, &mount)) {
             continue;
         }
         out.push(Vol {
@@ -428,6 +441,20 @@ fn volumes(disks: &Disks) -> Vec<Vol> {
 
 impl Sampler {
     pub fn new(usage_path: &Path) -> Self {
+        Self::build(usage_path, None)
+    }
+
+    pub fn new_with_checkpoint(usage_path: &Path, checkpoint: Arc<Mutex<history::Usage>>) -> Self {
+        Self::build(usage_path, Some(checkpoint))
+    }
+
+    fn publish_usage_checkpoint(&self) {
+        if let Some(checkpoint) = &self.usage_checkpoint {
+            *checkpoint.lock().unwrap_or_else(|e| e.into_inner()) = self.usage.clone();
+        }
+    }
+
+    fn build(usage_path: &Path, usage_checkpoint: Option<Arc<Mutex<history::Usage>>>) -> Self {
         let kind = RefreshKind::nothing()
             .with_cpu(CpuRefreshKind::nothing().with_usage())
             .with_memory(MemoryRefreshKind::nothing().with_ram().with_swap());
@@ -436,6 +463,10 @@ impl Sampler {
         // Read once so the first tick counts from now, as sysinfo's own first read did.
         let mut net_bytes = mach::NetBytes::default();
         net_bytes.delta(counts_for_traffic);
+        let usage = history::Usage::load(usage_path);
+        if let Some(checkpoint) = usage_checkpoint.as_ref() {
+            *checkpoint.lock().unwrap_or_else(|e| e.into_inner()) = usage.clone();
+        }
         Self {
             sys,
             net_bytes,
@@ -462,8 +493,9 @@ impl Sampler {
             load: mach::CpuLoad::default(),
             perf: mach::perf_cores(),
             session: (0, 0),
-            usage: history::Usage::load(usage_path),
+            usage,
             usage_path: usage_path.to_path_buf(),
+            usage_checkpoint,
             usage_saved: Instant::now(),
             batt: None,
             cycles: cycles::Tracker::new(usage_path.parent().unwrap_or(Path::new("."))),
@@ -543,6 +575,7 @@ impl Sampler {
         self.net_quiet = want.quiet;
         self.session = (self.session.0 + down, self.session.1 + up);
         let new_day = self.usage.add(&history::local_date(history::unix_now()), down, up);
+        let mut usage_changed = new_day || down > 0 || up > 0;
         #[cfg(target_os = "macos")]
         {
             self.net_apps_bytes += down + up;
@@ -557,11 +590,15 @@ impl Sampler {
             if want.net_apps && due {
                 (self.net_apps_at, self.net_apps_bytes) = (Some(Instant::now()), 0);
                 let apps = self.net_apps.sample();
+                usage_changed |= !apps.is_empty();
                 self.usage.add_apps(&apps);
             } else if !want.net_apps && self.net_apps_at.take().is_some() {
                 // Off: the next start primes again instead of counting the gap.
                 self.net_apps = crate::netapps::Tracker::default();
             }
+        }
+        if usage_changed {
+            self.publish_usage_checkpoint();
         }
         if new_day || self.usage_saved.elapsed().as_secs() >= 300 {
             let _ = self.usage.save(&self.usage_path);
@@ -626,6 +663,7 @@ impl Sampler {
         }
 
         let m = mem.unwrap_or_default();
+        let cpu_hist_times = self.cpu_h.timestamps(want.detail);
         let mut s = Snapshot {
             host: self.host.clone(),
             os: self.os.clone(),
@@ -636,7 +674,8 @@ impl Sampler {
             pcores: self.perf.0,
             ecores: self.perf.1,
             cpu_hist: self.cpu_h.snapshot(want.detail || want.charts[0]),
-            hist_times: self.cpu_h.timestamps(want.detail),
+            hist_times: cpu_hist_times.clone(),
+            cpu_hist_times,
             mem_used,
             mem_total,
             mem_app: m.app,
@@ -648,6 +687,7 @@ impl Sampler {
             swap_total: self.sys.total_swap(),
             mem_pressure: mem_pressure(),
             mem_hist: self.mem_h.snapshot(want.detail || want.charts[1]),
+            mem_hist_times: self.mem_h.timestamps(want.detail),
             gpu,
             gpu_name,
             gpu_hist: self.gpu_h.snapshot(want.detail || want.charts[2]),
@@ -659,7 +699,9 @@ impl Sampler {
             net_down: down,
             net_up: up,
             down_hist: self.down_h.snapshot(want.detail || want.charts[3]),
+            down_hist_times: self.down_h.timestamps(want.detail),
             up_hist: self.up_h.snapshot(want.detail || want.charts[4]),
+            up_hist_times: self.up_h.timestamps(want.detail),
             session_down: self.session.0,
             session_up: self.session.1,
             today_down: self.usage.down,
@@ -920,6 +962,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn volume_dedup_uses_mount_identity_but_collapses_the_mac_data_volume_alias() {
+        let volume = |name: &str, mount: &str, total| Vol { name: name.into(), mount: mount.into(), total, ..Vol::default() };
+        assert!(same_volume_mount(&volume("Untitled", "/Volumes/A", 1_000), "/Volumes/A"));
+        assert!(!same_volume_mount(&volume("Untitled", "/Volumes/A", 1_000), "/Volumes/B"));
+        assert!(same_volume_mount(&volume("Macintosh HD", "/", 1_000), "/System/Volumes/Data"));
+        assert!(same_volume_mount(&volume("Macintosh HD", "/System/Volumes/Data", 1_000), "/"));
+    }
+
+    #[test]
     fn ring_keeps_latest() {
         let mut r = Ring::default();
         (0..HIST + 10).for_each(|i| r.push(i as f32, i as u64));
@@ -1002,6 +1053,21 @@ mod tests {
         theirs.sort();
         mine.sort();
         assert_eq!(mine, theirs);
+    }
+
+    #[test]
+    fn usage_checkpoint_includes_unflushed_totals_and_app_bytes() {
+        let path = std::env::temp_dir().join(format!("topframe-usage-checkpoint-{}.json", std::process::id()));
+        let checkpoint = Arc::new(Mutex::new(history::Usage::default()));
+        let mut sampler = Sampler::new_with_checkpoint(&path, Arc::clone(&checkpoint));
+        let today = history::local_date(history::unix_now());
+        sampler.usage.add(&today, 123, 45);
+        sampler.usage.add_apps(&[("Safari".into(), 100, 20)]);
+        sampler.publish_usage_checkpoint();
+        let shared = checkpoint.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        assert_eq!((shared.date.as_str(), shared.down, shared.up), (today.as_str(), 123, 45));
+        assert_eq!(shared.apps.get("Safari"), Some(&(100, 20)));
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

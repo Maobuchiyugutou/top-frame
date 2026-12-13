@@ -1,5 +1,6 @@
 //! User-installed xbar/SwiftBar plugins. Installation is local-only and never runs code.
-//! Execution requires an explicit click and fails closed when the macOS sandbox is absent.
+//! Enabling permits scheduled runs at the manifest interval; manual runs are also available.
+//! Execution fails closed when the macOS sandbox is absent.
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::cell::RefCell;

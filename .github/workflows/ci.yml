@@ -26,12 +26,20 @@ jobs:
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets -- -D warnings
       - name: Tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
       - name: UI syntax
         run: for file in ui/*.js; do node --check "$file" || exit; done
+      - name: Pages and release metadata tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Check Homebrew cask against latest published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/releases/latest" > "$RUNNER_TEMP/latest-release.json"
+          python3 scripts/pages_release.py --release-json "$RUNNER_TEMP/latest-release.json" --check-cask Casks/top-frame.rb
       - name: Dashboard regression tests
         run: |
           npm ci --ignore-scripts

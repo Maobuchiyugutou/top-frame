@@ -1,8 +1,8 @@
 # Themes
 
-Top Frame ships 23 built-in themes. Pick one in **Settings › Appearance**, or from the command palette with ⌘K and `Theme: …`. Every theme recolours the dashboard and the settings window — cards, rings, graphs, chips and the accent — and each is a plain set of CSS custom properties, so a theme can also be exported, edited and re-applied as JSON (see *Custom themes* below).
+Top Frame ships 33 built-in themes. Pick one in **Settings › Appearance**, or from the command palette with ⌘K and `Theme: …`. Every theme recolours the dashboard and the settings window — cards, rings, graphs, chips and the accent — and each is a plain set of CSS custom properties, so a theme can also be exported, edited and re-applied as JSON (see *Custom themes* below).
 
-Three themes — **System**, **Graphite** and **High Contrast** — have no palette of their own: they follow the Mac (or the forced Light/Dark choice) and use the app's default variables. The other 20 are light or dark by design.
+Three themes — **System**, **Graphite** and **High Contrast** — have no palette of their own: they follow the Mac (or the forced Light/Dark choice) and use the app's default variables. The other 30 are light or dark by design.
 
 ## Christmas themes
 
@@ -245,6 +245,16 @@ html[data-theme="string-lights"] { color-scheme: dark;
 | Evergreen | dark | `evergreen` | `#07130d` | `#0b1d14` | `#d4af37` | `#e9f5ec` |
 | Midnight Gold | dark | `midnight-gold` | `#08080f` | `#10101a` | `#e6b450` | `#f7f1e1` |
 | String Lights | dark | `string-lights` | `#04100a` | `#07180f` | `#e5484d` | `#eef8f1` |
+| Nord Light | light | `nord-light` | `#e5e9f0` | `#eceff4` | `#5e81ac` | `#2e3440` |
+| Gruvbox Light | light | `gruvbox-light` | `#f2e5bc` | `#fbf1c7` | `#af3a03` | `#3c3836` |
+| Synthwave ’84 | dark | `synthwave-84` | `#241b2f` | `#2b2138` | `#ff7edb` | `#f8f4ff` |
+| Kanagawa | dark | `kanagawa` | `#1f1f28` | `#2a2a37` | `#7e9cd8` | `#dcd7ba` |
+| Everforest | dark | `everforest` | `#2d353b` | `#343f44` | `#a7c080` | `#d3c6aa` |
+| Ayu Mirage | dark | `ayu-mirage` | `#1f2430` | `#242936` | `#ffcc66` | `#cbccc6` |
+| Solar Flare | dark | `solar-flare` | `#18262f` | `#20343f` | `#f5a623` | `#f4f7f8` |
+| OLED Pure Black | dark | `oled-pure-black` | `#000000` | `#050505` | `#0a84ff` | `#f5f5f7` |
+| Matcha | light | `matcha` | `#e8f0df` | `#f3f7eb` | `#4f8a5b` | `#253b2c` |
+| Blueprint | dark | `blueprint` | `#102a43` | `#173b5e` | `#53b1fd` | `#f0f7ff` |
 
 ## Custom themes
 

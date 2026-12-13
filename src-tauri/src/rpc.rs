@@ -5,8 +5,9 @@
 //! memory goes back to the OS. The UI process asks the tray process for data over a local
 //! channel, framed as newline-delimited JSON.
 //!
-//! On macOS and Linux the channel is a Unix socket in the per-user temp directory (mode 0600).
-//! Windows has no Unix socket for this, so the tray listens on 127.0.0.1 on a random port and
+//! On macOS and Linux the channel is a Unix socket in the temp directory (mode 0600); Linux
+//! includes the user's UID in its socket filename to avoid collisions in shared `/tmp`. Windows
+//! has no Unix socket for this, so the tray listens on 127.0.0.1 on a random port and
 //! writes the port and a random 256-bit token to an endpoint file in the per-user temp folder.
 //! Every connection must send that token as its first line or it is closed. Other users cannot
 //! read the file; programs running as the same user can, as they can already reach the socket.
@@ -32,15 +33,28 @@ use tokio::net::{UnixListener as Listener, UnixStream as Stream};
 /// Largest request we accept (settings are the biggest payload).
 const MAX_REQUEST: u64 = 64 * 1024;
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "linux")))]
 const DEFAULT_NAME: &str = "topframe.sock";
 #[cfg(windows)]
 const DEFAULT_NAME: &str = "topframe-rpc.json";
 
 /// The socket path on unix, the endpoint file on Windows. `TOPFRAME_SOCK` overrides it, and the
 /// dashboard process gets it that way from the tray.
+fn default_socket_path() -> PathBuf {
+    #[cfg(target_os = "linux")]
+    {
+        // Linux's default temp directory is commonly the shared /tmp. Include the real UID so
+        // separate desktop users never contend for one socket or mistake it for another tray.
+        std::env::temp_dir().join(format!("topframe-{}.sock", proc::current_uid()))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        std::env::temp_dir().join(DEFAULT_NAME)
+    }
+}
+
 pub fn socket_path() -> PathBuf {
-    std::env::var_os("TOPFRAME_SOCK").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join(DEFAULT_NAME))
+    std::env::var_os("TOPFRAME_SOCK").map(PathBuf::from).unwrap_or_else(default_socket_path)
 }
 
 #[cfg(unix)]
@@ -303,6 +317,13 @@ mod tests {
         let out = call("echo", json!({ "n": 7 })).await.unwrap();
         assert_eq!(out["n"], 7);
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn default_socket_path_is_scoped_to_the_current_uid() {
+        let expected = format!("topframe-{}.sock", proc::current_uid());
+        assert_eq!(default_socket_path().file_name().and_then(|s| s.to_str()), Some(expected.as_str()));
     }
 
     #[test]

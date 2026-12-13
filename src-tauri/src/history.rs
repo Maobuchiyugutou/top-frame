@@ -35,15 +35,25 @@ fn write_json<T: Serialize>(path: &Path, v: &T) -> io::Result<()> {
     replace_file(&path.with_extension("json.tmp"), path, &serde_json::to_vec(v).map_err(io::Error::other)?)
 }
 
-/// Writes `bytes` to `tmp`, flushes it to disk, then renames it over `path`. Without the flush a
-/// power cut right after the rename can leave an empty file, and the next start reads defaults.
+/// Writes `bytes` to a unique private staging file beside `path`, syncs it, then renames it over
+/// `path`. The staging file keeps new and replaced history private and avoids stale-temp collisions.
 pub fn replace_file(tmp: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
     use io::Write;
-    let r = fs::File::create(tmp).and_then(|mut f| f.write_all(bytes).and_then(|_| f.sync_all())).and_then(|_| fs::rename(tmp, path));
-    if r.is_err() {
-        let _ = fs::remove_file(tmp);
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let mut name = tmp.file_name().map_or_else(|| std::ffi::OsString::from("history"), |name| name.to_os_string());
+    name.push(format!(".{}.{}.{}.tmp", std::process::id(), stamp, n));
+    let staging = tmp.with_file_name(name);
+    let mut options = fs::OpenOptions::new();
+    crate::platform::proc::with_mode(&mut options, 0o600);
+    let result = options.write(true).create_new(true).open(&staging)
+        .and_then(|mut file| file.write_all(bytes).and_then(|_| file.sync_all()))
+        .and_then(|_| fs::rename(&staging, path));
+    if result.is_err() {
+        let _ = fs::remove_file(staging);
     }
-    r
+    result
 }
 
 // ---------------------------------------------------------------- usage
@@ -258,6 +268,21 @@ mod tests {
     }
 
     #[test]
+    fn per_app_archive_is_independent_of_overall_day_history_length() {
+        let mut usage = Usage {
+            date: "2026-04-01".into(),
+            down: 10,
+            up: 2,
+            days: vec![("2026-03-31".into(), 8, 1)],
+            apps: [("Safari".into(), (6, 1))].into_iter().collect(),
+            app_days: Vec::new(),
+        };
+        assert!(usage.add("2026-04-02", 1, 1));
+        assert_eq!(usage.app_days, vec![("2026-04-01".into(), vec![("Safari".into(), 6, 1)])]);
+        assert_eq!(usage.days.last().unwrap(), &("2026-04-01".into(), 10, 2));
+    }
+
+    #[test]
     fn usage_rolls_over_at_midnight() {
         let mut u = Usage::default();
         u.add("2026-11-28", 10, 5);
@@ -290,6 +315,24 @@ mod tests {
         assert_eq!(o.observe(100, &view(&[None, None, None])), Some(Event::Started));
         assert_eq!(o.log.len(), MAX_OUTAGES);
         assert_eq!(o.log.first().unwrap().start, 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_persistent_files_are_owner_only_even_when_replacing_a_loose_file() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let dir = std::env::temp_dir().join(format!("topframe-private-history-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("usage.json");
+        let tmp = dir.join("usage.json.tmp");
+        fs::write(&path, b"old").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        replace_file(&tmp, &path, b"private").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"private");
+        assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
+        assert!(!tmp.exists());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

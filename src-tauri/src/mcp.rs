@@ -2,7 +2,7 @@ use crate::rpc;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{
-    fs::{self, OpenOptions},
+    fs,
     io::{self, BufRead, Read, Write},
     path::Path,
 };
@@ -32,13 +32,8 @@ pub fn issue_token(path: &Path) -> io::Result<String> {
     let mut bytes = [0u8; 32];
     crate::platform::proc::random_bytes(&mut bytes)?;
     let token: String = bytes.iter().map(|n| format!("{n:02x}")).collect();
-    let temp = path.with_extension("new");
-    let mut file = crate::platform::proc::with_mode(OpenOptions::new().write(true).create_new(true), 0o600).open(&temp)?;
-    let result = file.write_all(token.as_bytes()).and_then(|_| file.sync_all()).and_then(|_| fs::rename(&temp, path));
-    if result.is_err() {
-        let _ = fs::remove_file(temp);
-    }
-    result.map(|_| token)
+    crate::history::replace_file(&path.with_extension("new"), path, token.as_bytes())?;
+    Ok(token)
 }
 
 pub fn authorized(path: &Path, offered: Option<&str>) -> bool {
@@ -51,6 +46,9 @@ pub fn authorized(path: &Path, offered: Option<&str>) -> bool {
 }
 
 pub fn approve(name: &str, args: &Value) -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return Err("interactive MCP approvals are available only on macOS".into());
+    }
     // Only static tool names and prevalidated boolean/number/mode labels reach this dialog.
     let detail = match name {
         "set_keep_awake" => format!("Keep awake: {}", args["on"].as_bool().ok_or("on must be a boolean")?),
@@ -199,7 +197,10 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir(&dir).unwrap();
         let path = dir.join("token");
+        // A previous interrupted rotation may leave the old fixed staging filename behind.
+        fs::write(path.with_extension("new"), b"stale staging file").unwrap();
         let first = issue_token(&path).unwrap();
+        assert_eq!(fs::read(path.with_extension("new")).unwrap(), b"stale staging file");
         assert!(authorized(&path, Some(&first)));
         let second = issue_token(&path).unwrap();
         assert!(!authorized(&path, Some(&first)));
@@ -211,6 +212,12 @@ mod tests {
             assert!(!authorized(&path, Some(&second)));
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn approval_reports_unsupported_platform_without_spawning_macos_tools() {
+        assert_eq!(approve("set_keep_awake", &json!({"on":true})).unwrap_err(), "interactive MCP approvals are available only on macOS");
     }
 
     #[test]
