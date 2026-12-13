@@ -4,6 +4,20 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.3.2
+
+**VPN in the dashboard.** The VPN is on the dashboard when you open it, not in the menu bar.
+
+### Added
+
+- A `VPN` card in the overview: `On` or `Off`, the interface and address behind the default route,
+  and the approximate exit location. This is the default way to see it.
+
+### Changed
+
+- The simple view's default numbers include `VPN`.
+- The menu bar module still exists for anyone who adds it, but it is no longer the default.
+
 ## 2.3.1
 
 **VPN stat fix.** The VPN module showed `OFF` on every Mac.
