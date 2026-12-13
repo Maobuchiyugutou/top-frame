@@ -4,6 +4,24 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.4.2
+
+### Fixed
+
+- Keep running background helpers and Apple app-owned menu bar items in the allowlist when
+  keeping other apps visible. Previously these were omitted from the running-app list, so
+  selecting one icon to hide could also hide unrelated icons.
+- Folder members now stay hidden even if an older layout also listed them as visible. The hide
+  layout updates immediately when the unsorted-app policy or folder membership changes.
+- Serialize settings saves and flush pending edits before closing, preventing an older slow save
+  from overwriting a newer change. Restoring an older snapshot also clears its missing hidden list.
+- Include explicitly hidden apps in command search even when they are not currently running.
+
+The macOS 27 hiding backend uses a private allowlist API. Items without identifiable bundle IDs
+may still disappear, newly launched items can briefly disappear before the next scan, and Always
+hidden items can briefly appear when macOS needs to restore other icons. This needs verification
+on macOS 27; the changes do not guarantee behavior for every menu bar item.
+
 ## 2.4.1
 
 **2.4.0 could freeze the dashboard. This fixes it.**

@@ -3117,7 +3117,7 @@ fn watch_apps(app: &AppHandle) {
         if meeting {
             return;
         }
-        let running = hide::running_apps(false).into_iter().map(|app| app.id).collect();
+        let running = hide::running_ids();
         // Looked at in every mode, so the baseline is current when hiding starts again (#73).
         let apps_changed = WATCH.with(|w| w.borrow_mut().apps.observe(running));
         let mode = hide::mode();
