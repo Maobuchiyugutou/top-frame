@@ -337,7 +337,7 @@ test("destructive actions use in-app confirmations without browser dialogs", asy
   await dialog.getByRole("button", { name: "Force-kill" }).click();
   await expect(page.locator("#toast")).toHaveText("Xcode: kill");
 
-  await page.goto("/index.html#mock-settings");
+  await page.goto("/index.html?dialog-test=1#mock-settings");
   await page.getByRole("button", { name: "About" }).click();
   await page.getByRole("button", { name: "Reset to defaults" }).click();
   dialog = page.getByRole("dialog", { name: "Reset settings?" });
