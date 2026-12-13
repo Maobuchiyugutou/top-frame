@@ -320,6 +320,8 @@ test("folder and snapshot names use in-app dialogs without browser prompts", asy
 });
 
 test("destructive actions use in-app confirmations without browser dialogs", async ({ page }) => {
+  page.setDefaultTimeout(5000);
+  page.setDefaultNavigationTimeout(10000);
   await page.addInitScript(() => {
     window.prompt = () => { throw new Error("prompt is unavailable in WKWebView"); };
     window.confirm = () => { throw new Error("confirm is unavailable in WKWebView"); };
