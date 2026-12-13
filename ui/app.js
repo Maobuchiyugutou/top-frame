@@ -611,7 +611,7 @@
       const known = new Map((Array.isArray(installed) ? installed : []).map((item) => [item.id, item.name]));
       const folders = cfg.layouts?.folders || [];
       const names = new Map(folders.flatMap((f) => f.apps.map((id) => [id, f.name])));
-      const ids = new Set([...known.keys(), ...names.keys(), ...cfg.hide.visible, ...cfg.hide.always_hidden]);
+      const ids = new Set([...known.keys(), ...names.keys(), ...cfg.hide.visible, ...(cfg.hide.hidden || []), ...cfg.hide.always_hidden]);
       const apps = [...ids].filter((id) => id !== "com.apple.systemuiserver").map((id) => {
         const folder = names.get(id), sec = SECTION_OF(cfg.hide, id);
         const title = known.get(id) || id.split(".").pop();
@@ -1738,15 +1738,22 @@
   let base = null;
   const snapLive = (o) => LIVE.map(([f, k]) => f(o)[k]);
   let saving = null;
-  function saveNow() { saving = saveOnce().finally(() => { saving = null; }); return saving; }
+  function saveNow() {
+    clearTimeout(saveTimer); saveTimer = null;
+    // Never let a slower earlier write overwrite a newer one.
+    const job = (saving || Promise.resolve()).then(saveOnce);
+    saving = job;
+    job.finally(() => { if (saving === job) saving = null; });
+    return job;
+  }
   async function saveOnce() {
-    saveTimer = null;
     const fresh = await call("settings_get");
     if (ok(fresh) && base) LIVE.forEach(([f, k], i) => { if (f(S)[k] === base[i]) f(S)[k] = f(fresh)[k]; });
-    // The local copy stays: the controls hold references into it (S.awake, S.hide, ...), and
-    // swapping S for the reply made every later change there go nowhere.
-    const r = await call("settings_set", { settings: S });
-    base = snapLive(S);
+    // Controls retain references into S. Capture what is actually sent so edits made while the
+    // request is in flight are not mistaken for already-saved live settings.
+    const sent = structuredClone(S);
+    const r = await call("settings_set", { settings: sent });
+    if (ok(r)) base = snapLive(sent);
     flash(ok(r) ? "Saved" : "Could not save: " + errText(r));
   }
   function save() {
@@ -1755,7 +1762,12 @@
   }
   // Closing within the 250 ms wait, or while a save is in flight, must not lose the change (#95): the
   // native close waits for this, and pagehide is only the fallback.
-  async function flushSave() { if (saveTimer) { clearTimeout(saveTimer); await saveNow(); } else if (saving) await saving; }
+  async function flushSave() {
+    while (saveTimer || saving) {
+      if (saveTimer) await saveNow();
+      else await saving;
+    }
+  }
   window.__flushAndClose = () => flushSave().finally(closeWindow);
   addEventListener("pagehide", () => { if (saveTimer) { clearTimeout(saveTimer); saveNow(); } });
   function flash(t) { const f = $("#saved"); if (!f) return; f.textContent = t; f.classList.add("on"); clearTimeout(flash.t); flash.t = setTimeout(() => f.classList.remove("on"), 1600); }
@@ -1959,13 +1971,16 @@
 
   function hideGroups() {
     const { hide, apps } = ctxData, H = S.hide;
-    const folderEditor = window.TopFrameLayouts?.editor(S, apps || [], save);
+    let redrawLanes = () => {};
+    const folderEditor = window.TopFrameLayouts?.editor(S, apps || [], save, () => redrawLanes());
     if (!ok(hide)) return [group(null, note("Could not read the hide status.")), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
     if (!hide.supported) return [group("Not available", row("Needs macOS 27 or later", "macOS 27 hides menu bar items per app through a system mechanism that older versions do not have.", null)), ...(folderEditor ? [group("Folders & layouts", folderEditor)] : [])];
+    const showNew = onoff(H, "show_new");
+    showNew.addEventListener("change", () => redrawLanes());
     const out = [group("Hiding",
-      note(hide.note),
+      note(hide.note + " This is an experimental allowlist: newly launched items may briefly disappear; unidentified items may stay hidden, and Always hidden items can briefly appear on reveal."),
       row("Hide menu bar icons", "Pick the apps to hide under Layout below. Hidden apps come back on reveal; visible apps never hide.", onoff(H, "enabled")),
-      row("Keep other apps visible", "On: only the apps you put in Hidden or Always hidden disappear. Off: every app you have not put in Visible hides", onoff(H, "show_new")),
+      row("Keep other apps visible", "On: only the apps you put in Hidden or Always hidden disappear. Off: every app you have not put in Visible hides", showNew),
       row("Hide again after", "After a normal reveal; Show every icon stays until you hide again", choose([[0, "Never"], [1, "1 s"], [2, "2 s"], [3, "3 s"], [5, "5 s"], [10, "10 s"], [30, "30 s"], [60, "1 min"]], H, "auto_rehide_s")),
       row("Hide again when I click elsewhere", "Clicks inside menus and other apps' menu bar windows don't count", onoff(H, "click_away")))];
     // Hover, click-away and middle click need a global mouse monitor, which macOS only delivers with
@@ -1989,7 +2004,7 @@
       const draw = () => lanes.replaceChildren(...LANES.map(([id, title, sub], li) => {
         const lane = el("div", "lane"); lane.append(el("div", "lane-h", title), el("small", "", sub));
         const move = (app, to) => { moveApp(H, app, to); save(); draw(); };
-        apps.filter((a) => SECTION_OF(H, a.id) === id).forEach((a) => {
+        apps.filter((a) => !(S.layouts?.folders || []).some((f) => f.apps.includes(a.id)) && SECTION_OF(H, a.id) === id).forEach((a) => {
           const chip = el("div", "achip"); chip.draggable = true; chip.tabIndex = 0; chip.title = a.name;
           const next = btn("›", () => move(a.id, LANES[(li + 1) % 3][0]), "mini"); next.title = "Move to " + LANES[(li + 1) % 3][1]; next.setAttribute("aria-label", next.title);
           chip.append(appIcon(a), el("span", "grow", a.name), next);
@@ -2003,8 +2018,9 @@
         lane.addEventListener("drop", (e) => { e.preventDefault(); lane.classList.remove("over"); const app = e.dataTransfer.getData("text/plain"); if (app && SECTION_OF(H, app) !== id) move(app, id); });
         return lane;
       }));
+      redrawLanes = draw;
       draw();
-      const r1 = el("div", "set col"); r1.append(el("div", "t", "Drag apps between the sections"), lanes);
+      const r1 = el("div", "set col"); r1.append(el("div", "t", "Drag apps between the sections (folder apps are managed below)"), lanes);
       const sys = el("div", "mods");
       SYS.forEach(([id, label]) => sys.append(checkLabel(label, H.system_items.includes(id), (on) => { H.system_items = H.system_items.filter((x) => x !== id); if (on) H.system_items.push(id); save(); })));
       const r2 = el("div", "set col"); r2.append(el("div", "t", "System items that stay visible"), sys);

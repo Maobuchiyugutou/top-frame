@@ -159,7 +159,7 @@ pub fn settling() -> bool {
 fn put(list: (Vec<i32>, Vec<String>), force: bool) -> Result<Applied, String> {
     if is_active() {
         if let Some(live) = imp::applied() {
-            let running: Vec<String> = running_apps(false).into_iter().map(|a| a.id).collect();
+            let running = running_ids();
             if brings_back(&live, &list, &running) {
                 imp::deactivate();
                 RELEASED_AT.with(|r| r.set(Some(Instant::now())));
@@ -181,7 +181,7 @@ pub fn apply(cfg: &HideSettings, mode: Mode, force: bool) -> Result<Applied, Str
     }
     if mode == Mode::Revealed {
         set_mode(Mode::Revealed);
-        let running: Vec<String> = running_apps(false).into_iter().map(|a| a.id).collect();
+        let running = running_ids();
         if !always_running(cfg, &running) {
             // Nothing must stay hidden: release everything.
             imp::deactivate();
@@ -228,9 +228,9 @@ pub fn known() -> Vec<String> {
         if k.is_empty() {
             *k = imp::installed_ids();
         }
-        for app in running_apps(false) {
-            if !k.contains(&app.id) {
-                k.push(app.id);
+        for id in running_ids() {
+            if !k.contains(&id) {
+                k.push(id);
             }
         }
         k.clone()
@@ -280,7 +280,7 @@ pub fn rehide_always(cfg: &HideSettings) -> Result<Applied, String> {
     if mode() != Mode::Revealed || !cfg.enabled {
         return Ok(Applied::Done);
     }
-    let running: Vec<String> = running_apps(false).into_iter().map(|a| a.id).collect();
+    let running = running_ids();
     if !always_running(cfg, &running) {
         if is_active() {
             // The last Always Hidden app quit: nothing needs hiding any more.
@@ -316,6 +316,8 @@ pub fn status() -> Status {
 pub fn with_folder_apps(cfg: &HideSettings, folder_apps: &[String]) -> HideSettings {
     let mut out = cfg.clone();
     for id in folder_apps {
+        out.visible.retain(|visible| visible != id);
+        out.hidden.retain(|hidden| hidden != id);
         if !out.always_hidden.contains(id) {
             out.always_hidden.push(id.clone());
         }
@@ -355,7 +357,7 @@ impl AppWatch {
     }
 }
 
-pub use imp::{activate, is_active, running_apps, supported};
+pub use imp::{activate, is_active, running_apps, running_ids, supported};
 
 /// Brings every icon back. Main thread only. Safe to call when nothing is hidden.
 pub fn deactivate() {
@@ -397,8 +399,8 @@ mod imp {
     }
 
     /// Bundle ids of the apps in the usual app folders, and of the helpers inside them (menu bar
-    /// apps often run as a login item in `Contents/Library/LoginItems`). Apple's are left out:
-    /// their menu extras are the system items, which have their own switches.
+    /// apps often run as a login item in `Contents/Library/LoginItems`). Include Apple apps too:
+    /// their app-owned items are not necessarily covered by the system-item switches.
     pub fn installed_ids() -> Vec<String> {
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
         let dirs = [
@@ -410,10 +412,8 @@ mod imp {
         ];
         let mut out = vec![];
         let mut add = |app: &std::path::Path| {
-            if let Some(id) = bundle_id(app) {
-                if !id.starts_with("com.apple.") && !out.contains(&id) {
-                    out.push(id);
-                }
+            if let Some(id) = bundle_id(app).filter(|id| !out.contains(id)) {
+                out.push(id);
             }
         };
         for dir in dirs {
@@ -532,6 +532,18 @@ mod imp {
         ACTIVE.store(false, Relaxed);
     }
 
+    /// All running bundle IDs, not just the curated editor list. Background/login helpers and
+    /// Apple processes can own status items too; omitting them hides unrelated icons.
+    pub fn running_ids() -> Vec<String> {
+        let mut ids = vec![SYSTEM_UI_SERVER.to_string()];
+        for app in NSWorkspace::sharedWorkspace().runningApplications().iter() {
+            if let Some(id) = app.bundleIdentifier().map(|id| id.to_string()).filter(|id| !ids.contains(id)) {
+                ids.push(id);
+            }
+        }
+        ids
+    }
+
     /// Running apps that can own a menu bar item, for the "keep visible" list. `icons` also
     /// renders each app's icon (main thread only).
     pub fn running_apps(icons: bool) -> Vec<AppInfo> {
@@ -583,6 +595,9 @@ mod imp {
         vec![]
     }
     pub fn running_apps(_: bool) -> Vec<AppInfo> {
+        vec![]
+    }
+    pub fn running_ids() -> Vec<String> {
         vec![]
     }
 }
@@ -685,9 +700,17 @@ mod tests {
 
     #[test]
     fn folder_apps_stay_out_of_a_reveal() {
-        let cfg = HideSettings { always_hidden: vec!["com.secret".into()], show_new: Some(false), ..Default::default() };
+        let cfg = HideSettings {
+            visible: vec!["com.folder".into()],
+            hidden: vec!["com.folder".into()],
+            always_hidden: vec!["com.secret".into()],
+            show_new: Some(false),
+            ..Default::default()
+        };
         let out = with_folder_apps(&cfg, &["com.folder".into(), "com.secret".into()]);
         assert_eq!(out.always_hidden, vec!["com.secret".to_string(), "com.folder".to_string()]);
+        assert!(out.visible.is_empty());
+        assert!(out.hidden.is_empty());
         let running: Vec<String> = ["com.folder", "com.other"].iter().map(|s| s.to_string()).collect();
         let (_, revealed) = allowlist(&out, OWN_ID, Mode::Revealed, &running);
         assert_eq!(revealed, vec![OWN_ID.to_string(), "com.other".to_string()]);

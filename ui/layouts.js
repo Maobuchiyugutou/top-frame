@@ -30,7 +30,7 @@
     return node;
   };
 
-  function editor(settings, installed, save) {
+  function editor(settings, installed, save, onChange = () => {}) {
     const view = make("div", "", "set col"), folders = make("div", "", "lanes"), profiles = make("div", "", "set col");
     const layout = settings.layouts ??= { folders: [], snapshots: {}, internal: "", external: "" };
     const status = make("p", "", "mut small");
@@ -44,7 +44,7 @@
       }
       return value;
     };
-    const change = () => { save(); draw(); };
+    const change = () => { save(); draw(); onChange(); };
     const moveApp = (id, to) => {
       if (!id) return;
       for (const folder of layout.folders) folder.apps = folder.apps.filter((app) => app !== id);
@@ -134,7 +134,7 @@
           settings.bar = [...snap.bar];
           settings.hide.visible = [...snap.visible];
           settings.hide.always_hidden = [...snap.always_hidden];
-          if (snap.hidden) settings.hide.hidden = [...snap.hidden];
+          settings.hide.hidden = [...(snap.hidden || [])];
           change();
           status.textContent = "Restored " + title + ".";
         }), button("Delete", () => {

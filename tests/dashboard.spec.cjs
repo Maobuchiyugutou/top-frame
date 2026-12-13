@@ -248,3 +248,55 @@ test("shortcut buttons name the action and the current keys", async ({ page }) =
   await page.getByRole("button", { name: "Shortcuts", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Open the dashboard shortcut: ⌥⌘/ })).toBeVisible();
 });
+
+test("changing the unsorted policy redraws the hide layout immediately", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const lanes = page.locator(".group").filter({ has: page.getByText("Drag apps between the sections", { exact: false }) }).locator(".lane");
+  const toggle = page.locator(".set", { has: page.getByText("Keep other apps visible", { exact: false }) }).locator("input");
+  await expect(lanes.nth(0).getByText("Tailscale")).toBeVisible();
+  await toggle.uncheck();
+  await expect(lanes.nth(1).getByText("Tailscale")).toBeVisible();
+  await toggle.check();
+  await expect(lanes.nth(0).getByText("Tailscale")).toBeVisible();
+});
+
+test("moving an app into and out of a folder updates the hide layout", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  page.once("dialog", (dialog) => dialog.accept("Work"));
+  await page.getByRole("button", { name: "New folder" }).click();
+  const layout = page.locator(".group").filter({ has: page.getByText("Drag apps between the sections", { exact: false }) });
+  await page.getByRole("combobox", { name: "Add app to Work" }).selectOption("com.tailscale.ipn.macos");
+  await expect(layout.getByText("Tailscale")).toHaveCount(0);
+  await page.getByRole("button", { name: "Remove Tailscale" }).click();
+  await expect(layout.getByText("Tailscale")).toBeVisible();
+});
+
+test("settings writes are serialized and closing flushes a pending edit", async ({ page }) => {
+  await page.route("**/mock.js", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `${await response.text()}
+      const invoke = window.__TAURI__.core.invoke;
+      window.__writes = [];
+      window.__TAURI__.core.invoke = async (name, args) => {
+        if (args?.cmd === "settings_set") {
+          const snapshot = structuredClone(args.args.settings);
+          window.__writes.push(snapshot.hide);
+          if (window.__writes.length === 1) await new Promise(r => setTimeout(r, 900));
+        }
+        return invoke(name, args);
+      };` });
+  });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Hide icons" }).click();
+  const lanes = page.locator(".group").filter({ has: page.getByText("Drag apps between the sections", { exact: false }) }).locator(".lane");
+  await lanes.nth(0).locator(".achip", { hasText: "Tailscale" }).getByRole("button", { name: /^Move to / }).click();
+  await expect.poll(() => page.evaluate(() => window.__writes.length)).toBe(1);
+  await lanes.nth(1).locator(".achip", { hasText: "Tailscale" }).getByRole("button", { name: /^Move to / }).click();
+  await page.evaluate(() => window.__flushAndClose());
+  const result = await page.evaluate(async () => ({ writes: window.__writes, settings: await window.__TAURI__.core.invoke("rpc", { cmd: "settings_get" }) }));
+  expect(result.writes).toHaveLength(2);
+  expect(result.settings.hide.always_hidden).toContain("com.tailscale.ipn.macos");
+  expect(result.settings.hide.hidden).not.toContain("com.tailscale.ipn.macos");
+});
