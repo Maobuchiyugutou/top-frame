@@ -23,7 +23,34 @@ jobs:
       - name: Format
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - name: Clippy
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets -- -D warnings
+        run: |
+          set +e
+          cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets --message-format=json -- -D warnings > "$RUNNER_TEMP/clippy.jsonl" 2>&1
+          result=$?
+          python3 - "$RUNNER_TEMP/clippy.jsonl" <<'PY'
+          import json, sys
+          for line in open(sys.argv[1], encoding="utf-8"):
+              try:
+                  event = json.loads(line)
+              except json.JSONDecodeError:
+                  continue
+              if event.get("reason") != "compiler-message":
+                  continue
+              diagnostic = event.get("message", {})
+              if diagnostic.get("level") not in ("warning", "error"):
+                  continue
+              span = next((s for s in diagnostic.get("spans", []) if s.get("is_primary")), {})
+              escape = lambda value: str(value).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              props = []
+              if span.get("file_name"):
+                  props.append("file=" + escape(span["file_name"]))
+              if span.get("line_start"):
+                  props.append("line=" + str(span["line_start"]))
+              props.append("title=" + escape(diagnostic.get("code", {}).get("code", "Rust diagnostic")))
+              print(f"::error {','.join(props)}::{escape(diagnostic.get('message', ''))}")
+          PY
+          cat "$RUNNER_TEMP/clippy.jsonl"
+          exit "$result"
       - name: Tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol
       - uses: actions/setup-node@v7
