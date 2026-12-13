@@ -16,6 +16,7 @@ one block of 0.x releases.
 - Serialize settings saves and flush pending edits before closing, preventing an older slow save
   from overwriting a newer change. Restoring an older snapshot also clears its missing hidden list.
 - Include explicitly hidden apps in command search even when they are not currently running.
+- Fix a macOS-only interface test being compiled on Windows and Linux.
 
 The macOS 27 hiding backend uses a private allowlist API. Items without identifiable bundle IDs
 may still disappear, newly launched items can briefly disappear before the next scan, and Always

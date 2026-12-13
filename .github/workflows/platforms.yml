@@ -55,15 +55,7 @@ jobs:
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
 
       - name: Clippy
-        shell: bash
-        run: |
-          set +e
-          cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets --locked -- -D warnings 2>&1 | tee clippy.log
-          result=${PIPESTATUS[0]}
-          if [ "$result" -ne 0 ]; then
-            echo "::error::Clippy output (base64): $(tail -c 6000 clippy.log | base64 | tr -d '\r\n')"
-          fi
-          exit "$result"
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets --locked -- -D warnings
 
       - name: Tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol --locked

@@ -973,6 +973,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn ifaces_match_sysinfo() {
         let nets = sysinfo::Networks::new_with_refreshed_list().unwrap();
