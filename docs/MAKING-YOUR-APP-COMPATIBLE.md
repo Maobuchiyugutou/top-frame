@@ -215,7 +215,8 @@ $ topframe plugin enable kiosk
 $ topframe plugin run kiosk
 ```
 
-Two things make this work: **name your binary after the code** (`kiosk`), and put it on `PATH` —
+Two things make this work: **name your binary after the code** (`kiosk`), and put it where the
+bridge looks —
 `/usr/local/bin`, `/opt/homebrew/bin` or `~/.local/bin`. The generated bridge searches those three.
 
 ## 6. Step 4 — test
@@ -253,7 +254,7 @@ Top Frame generates the bridge itself. Your app keeps updating itself; Top Frame
 | 1 | print one short line for `state` | it becomes the menu bar text |
 | 2 | print one JSON object for `state --json` | scripts and the dashboard read it |
 | 3 | register a URL scheme named after the app | a dropdown click opens your app |
-| 4 | put its binary on `PATH` under that name | the generated bridge finds it |
+| 4 | install its binary as that name in `/usr/local/bin`, `/opt/homebrew/bin` or `~/.local/bin` | the generated bridge looks in those three places |
 
 ### Output format
 
@@ -318,7 +319,7 @@ The app owns start/stop and its own confirmation; Top Frame owns the one line an
 - [ ] `yourapp state --json` prints one JSON object.
 - [ ] The state call reads a cache file and returns in well under the timeout.
 - [ ] `yourapp://open` brings the app forward and does nothing else.
-- [ ] The binary is named `yourapp` and installed on `PATH`.
+- [ ] The binary is named `yourapp` and installed where the bridge looks.
 - [ ] Typing `yourapp` installs, and **Run now** shows `exitCode: 0` and the `Open` row.
 - [ ] A row in `docs/COMPATIBLE-APPS.md` points at your app.
 

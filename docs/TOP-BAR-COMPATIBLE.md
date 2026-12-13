@@ -26,7 +26,8 @@ scheme:
 
 Rules that make a good citizen:
 
-- **Name the binary after the app** (`kiosk`) and put it on `PATH`.
+- **Name the binary after the app** (`kiosk`) and put it in `/usr/local/bin`, `/opt/homebrew/bin`
+  or `~/.local/bin`, which is where the bridge looks.
 - **Keep the plain state line short** (about 24 characters). It sits next to the clock.
 - **Exit 0 with a line even when idle.** A blank first line makes the menu bar item look empty.
 - **Never print a password or a secret.** The line is visible next to the clock.
@@ -83,6 +84,6 @@ this, and even then Top Frame still does not download anything on the code path.
 - [ ] `app state` prints one short line, exit 0, no secrets.
 - [ ] `app state --json` prints one object.
 - [ ] `app://open` opens the app and does nothing else.
-- [ ] The binary is named after the app and is on `PATH`.
+- [ ] The binary is named after the app and is in one of the three places the bridge looks.
 - [ ] `app state` reads a cached value and returns in well under the timeout.
 - [ ] A row is added to [COMPATIBLE-APPS.md](COMPATIBLE-APPS.md).
