@@ -2510,7 +2510,8 @@ fn spawn_sampler(app: AppHandle) {
                     let awake = awake_on(&st).then(|| awake_left(&st));
                     vpn_geo_tick(&a, &st, &cfg, &snap);
                     let vpn_geo = lock(&st.vpn_geo).value.clone();
-                    let ctx = bar::Ctx { timer, hide_open: hide::mode() != hide::Mode::Hidden, clock: bar::clock(&cfg), awake, privacy, vpn_geo };
+                    let ctx =
+                        bar::Ctx { timer, hide_open: hide::mode() != hide::Mode::Hidden, clock: bar::clock(&cfg), awake, privacy, vpn_geo };
                     refresh(&a, &st, &cfg, snap, view, ctx);
                 }
                 if !powerbank_on(&st) && cost != modes::Cost::Minimal && watched.elapsed() >= Duration::from_secs(20) {
@@ -4255,7 +4256,10 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             // `Dash` literal would live until the end of it, and this reply also takes `cfg` and
             // `lid`: the sampler takes those too and then wants `vpn_geo`, so that ordering is a
             // deadlock. Every lock here is one statement, cloned out, released.
-            let (vpn_geoplace, vpn_ip) = { let g = lock(&st.vpn_geo); (g.value.clone(), g.ip.clone()) };
+            let (vpn_geoplace, vpn_ip) = {
+                let g = lock(&st.vpn_geo);
+                (g.value.clone(), g.ip.clone())
+            };
             // Never wait for the uptime: a missing number is fine, a frozen sampler is not.
             let vpn_up_s = snap.vpn.as_ref().and_then(|(i, a)| {
                 let g = st.vpn_since.try_lock().ok()?;
