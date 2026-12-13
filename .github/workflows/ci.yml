@@ -108,7 +108,20 @@ jobs:
                                   props.append("line=" + str(location["line"]))
                               title = spec.get("title", "Playwright test failed")
                               props.append("title=" + escape(title))
-                              print(f"::error {','.join(props)}::{escape(error.get('message', result.get('status', 'failed')))}")
+                              details = [error.get("message", result.get("status", "failed"))]
+                              if error.get("stack"):
+                                  details.append(error["stack"])
+                              def flatten(steps):
+                                  out = []
+                                  for step in steps:
+                                      out.append(step.get("title", ""))
+                                      out.extend(flatten(step.get("steps", [])))
+                                  return out
+                              steps = flatten(result.get("steps", []))
+                              if steps:
+                                  details.append("Last Playwright steps: " + " -> ".join(steps[-12:]))
+                              message = "\\n".join(details)[:8000]
+                              print(f"::error {','.join(props)}::{escape(message)}")
                   inspect(suite.get("suites", []))
           inspect(data.get("suites", []))
           if sys.argv[2] != "0":
