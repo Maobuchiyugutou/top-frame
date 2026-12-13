@@ -29,9 +29,8 @@ pub const HOTKEYS: [(&str, &str, &str); 8] = [
     ("folder_cycle", "", "Cycle menu bar folders"),
 ];
 /// Tray menu entries that can be left out (Dimble's right-click menu card).
-pub const MENU_ITEMS: [&str; 11] = [
-    "stats", "copy", "numbers", "hide", "awake", "powerbank", "lid", "schedule", "timer", "pause", "sparkline",
-];
+pub const MENU_ITEMS: [&str; 11] =
+    ["stats", "copy", "numbers", "hide", "awake", "powerbank", "lid", "schedule", "timer", "pause", "sparkline"];
 /// Dashboard backdrop: opaque (small), classic blur or real Liquid Glass (macOS 26+); the two translucent ones need a transparent page, which costs GPU memory.
 pub const ALERT_SOUNDS: &[&str] = &["Basso", "Glass", "Ping", "Pop", "Sosumi", "Submarine", "Tink"];
 pub const MATERIALS: [&str; 1] = ["solid"];

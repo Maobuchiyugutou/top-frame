@@ -47,7 +47,10 @@ pub fn replace_file(tmp: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
     let staging = tmp.with_file_name(name);
     let mut options = fs::OpenOptions::new();
     crate::platform::proc::with_mode(&mut options, 0o600);
-    let result = options.write(true).create_new(true).open(&staging)
+    let result = options
+        .write(true)
+        .create_new(true)
+        .open(&staging)
         .and_then(|mut file| file.write_all(bytes).and_then(|_| file.sync_all()))
         .and_then(|_| fs::rename(&staging, path));
     if result.is_err() {

@@ -1024,9 +1024,10 @@ mod tests {
         };
         let bars_face = face("ping", &cfg, &snap(), &v, &Ctx::default());
         assert_eq!(bars_face.parts[0], mini("PING", "10ms", "99ms"));
-        assert!(bars_face.parts.iter().any(
-            |part| matches!(part, Part::Bars { vals, .. } if vals.len() == 2 && vals[0] == 12.0 && vals[1] == 10.0)
-        ));
+        assert!(bars_face
+            .parts
+            .iter()
+            .any(|part| matches!(part, Part::Bars { vals, .. } if vals.len() == 2 && vals[0] == 12.0 && vals[1] == 10.0)));
         assert!(bars_face.tip.contains("fast.example") && bars_face.tip.contains("loss 0%"));
 
         let status_cfg = Settings { widgets: [("ping".into(), "status".into())].into_iter().collect(), ..cfg };
