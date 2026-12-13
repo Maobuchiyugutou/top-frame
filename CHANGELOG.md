@@ -4,6 +4,20 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.5.2
+
+### Fixed
+
+- The developer guide, as `topframe guide` prints it, still told you to "put its binary on `PATH`" in
+  the reference table and to install it "on PATH" in the checklist. The generated bridge does not
+  search `PATH`: it looks in `/usr/local/bin`, `/opt/homebrew/bin` and `~/.local/bin`, and nowhere
+  else. The table and both checklists name those three now, so a binary in `~/bin` is explained
+  instead of silently not found. `TOP-BAR-COMPATIBLE.md` said the same and is fixed too.
+- The sample data the settings screenshots are taken from showed a 96 W charger with an 18.4 W
+  system draw while the pack took 38.6 W, and 27.1 hours on AC against a 6.6 h/day average over 41
+  days. Neither adds up; the sample now reads 58.4 W in (18.4 + 38.6 + loss) and 266.2 h over 40
+  logged days, so every figure divides out of the others.
+
 ## 2.5.1
 
 ### Fixed
