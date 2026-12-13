@@ -389,7 +389,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let now = 2 * DAY + 1;
         let current = segment(&dir, now);
-        OpenOptions::new().write(true).create(true).open(&current).unwrap().set_len(MAX_FILE).unwrap();
+        OpenOptions::new().write(true).create(true).truncate(false).open(&current).unwrap().set_len(MAX_FILE).unwrap();
         let old = dir.join("dvr-0.jsonl");
         fs::write(&old, b"old").unwrap();
         let mut recorder = Recorder::default();

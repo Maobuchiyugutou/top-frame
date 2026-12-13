@@ -440,6 +440,7 @@ fn volumes(disks: &Disks) -> Vec<Vol> {
 }
 
 impl Sampler {
+    #[cfg(test)]
     pub fn new(usage_path: &Path) -> Self {
         Self::build(usage_path, None)
     }
@@ -575,7 +576,10 @@ impl Sampler {
         self.net_quiet = want.quiet;
         self.session = (self.session.0 + down, self.session.1 + up);
         let new_day = self.usage.add(&history::local_date(history::unix_now()), down, up);
+        #[cfg(target_os = "macos")]
         let mut usage_changed = new_day || down > 0 || up > 0;
+        #[cfg(not(target_os = "macos"))]
+        let usage_changed = new_day || down > 0 || up > 0;
         #[cfg(target_os = "macos")]
         {
             self.net_apps_bytes += down + up;
