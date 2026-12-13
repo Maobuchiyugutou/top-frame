@@ -78,7 +78,7 @@ jobs:
           set +e
           PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/playwright.json" npm run test:ui -- --reporter=json
           result=$?
-          python3 - "$RUNNER_TEMP/playwright.json" <<'PY'
+          python3 - "$RUNNER_TEMP/playwright.json" "$result" <<'PY'
           import json, sys
           from pathlib import Path
           path = Path(sys.argv[1])
@@ -93,12 +93,12 @@ jobs:
                   file = suite.get("file", "")
                   for spec in suite.get("specs", []):
                       for test in spec.get("tests", []):
-                          if test.get("status") != "failed":
+                          if test.get("status") not in ("failed", "unexpected", "flaky", "timedOut", "interrupted"):
                               continue
                           for result in test.get("results", []):
-                              if result.get("status") != "failed":
+                              if result.get("status") not in ("failed", "timedOut", "interrupted"):
                                   continue
-                              error = result.get("error") or {}
+                              error = result.get("error") or next(iter(result.get("errors", [])), {})
                               location = error.get("location") or {}
                               props = []
                               source = location.get("file") or file
@@ -111,5 +111,7 @@ jobs:
                               print(f"::error {','.join(props)}::{escape(error.get('message', result.get('status', 'failed')))}")
                   inspect(suite.get("suites", []))
           inspect(data.get("suites", []))
+          if sys.argv[2] != "0":
+              print(f"::error title=Playwright summary::{escape(json.dumps(data.get('stats', {})))}")
           PY
           exit "$result"

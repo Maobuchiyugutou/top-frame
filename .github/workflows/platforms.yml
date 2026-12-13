@@ -55,6 +55,7 @@ jobs:
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
 
       - name: Clippy
+        shell: bash
         run: |
           set +e
           cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets --locked --message-format=json -- -D warnings > "$RUNNER_TEMP/clippy.jsonl" 2>&1
