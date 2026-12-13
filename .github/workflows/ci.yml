@@ -23,17 +23,108 @@ jobs:
       - name: Format
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - name: Clippy
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets -- -D warnings
+        run: |
+          set +e
+          cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets --message-format=json -- -D warnings > "$RUNNER_TEMP/clippy.jsonl" 2>&1
+          result=$?
+          python3 - "$RUNNER_TEMP/clippy.jsonl" <<'PY'
+          import json, sys
+          escape = lambda value: str(value).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          for line in open(sys.argv[1], encoding="utf-8"):
+              try:
+                  event = json.loads(line)
+              except json.JSONDecodeError:
+                  text = line.strip()
+                  if text and any(word in text.lower() for word in ("error:", "failed", "cannot", "could not")):
+                      print(f"::error title=Clippy process::{escape(text)}")
+                  continue
+              if event.get("reason") != "compiler-message":
+                  continue
+              diagnostic = event.get("message", {})
+              if diagnostic.get("level") not in ("warning", "error"):
+                  continue
+              span = next((s for s in diagnostic.get("spans", []) if s.get("is_primary")), {})
+              props = []
+              if span.get("file_name"):
+                  props.append("file=" + escape(span["file_name"]))
+              if span.get("line_start"):
+                  props.append("line=" + str(span["line_start"]))
+              code = diagnostic.get("code") or {}
+              props.append("title=" + escape(code.get("code", "Rust diagnostic")))
+              print(f"::error {','.join(props)}::{escape(diagnostic.get('message', ''))}")
+          PY
+          cat "$RUNNER_TEMP/clippy.jsonl"
+          exit "$result"
       - name: Tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --features custom-protocol
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
       - name: UI syntax
         run: for file in ui/*.js; do node --check "$file" || exit; done
+      - name: Pages and release metadata tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Check Homebrew cask against latest published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/releases/latest" > "$RUNNER_TEMP/latest-release.json"
+          python3 scripts/pages_release.py --release-json "$RUNNER_TEMP/latest-release.json" --check-cask Casks/top-frame.rb
       - name: Dashboard regression tests
         run: |
           npm ci --ignore-scripts
           npx playwright install chromium
-          npm run test:ui
+          set +e
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/playwright.json" npm run test:ui -- --reporter=json
+          result=$?
+          python3 - "$RUNNER_TEMP/playwright.json" "$result" <<'PY'
+          import json, sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          if not path.exists():
+              print("::error title=Playwright::JSON reporter did not create an output file")
+              raise SystemExit(0)
+          data = json.loads(path.read_text(encoding="utf-8"))
+          def escape(value):
+              return str(value).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          def inspect(suites):
+              for suite in suites:
+                  file = suite.get("file", "")
+                  for spec in suite.get("specs", []):
+                      for test in spec.get("tests", []):
+                          if test.get("status") not in ("failed", "unexpected", "flaky", "timedOut", "interrupted"):
+                              continue
+                          for result in test.get("results", []):
+                              if result.get("status") not in ("failed", "timedOut", "interrupted"):
+                                  continue
+                              error = result.get("error") or next(iter(result.get("errors", [])), {})
+                              location = error.get("location") or {}
+                              props = []
+                              source = location.get("file") or file
+                              if source:
+                                  props.append("file=" + escape(source))
+                              if location.get("line"):
+                                  props.append("line=" + str(location["line"]))
+                              title = spec.get("title", "Playwright test failed")
+                              props.append("title=" + escape(title))
+                              details = [error.get("message", result.get("status", "failed"))]
+                              if error.get("stack"):
+                                  details.append(error["stack"])
+                              def flatten(steps):
+                                  out = []
+                                  for step in steps:
+                                      out.append(step.get("title", ""))
+                                      out.extend(flatten(step.get("steps", [])))
+                                  return out
+                              steps = flatten(result.get("steps", []))
+                              if steps:
+                                  details.append("Last Playwright steps: " + " -> ".join(steps[-12:]))
+                              message = "\\n".join(details)[:8000]
+                              print(f"::error {','.join(props)}::{escape(message)}")
+                  inspect(suite.get("suites", []))
+          inspect(data.get("suites", []))
+          if sys.argv[2] != "0":
+              print(f"::error title=Playwright summary::{escape(json.dumps(data.get('stats', {})))}")
+          PY
+          exit "$result"

@@ -28,10 +28,11 @@ attacker would need to abuse it. It is written so a reviewer can check the claim
 The UI is **short-lived**: it is created when you open the dashboard or Settings and exits when the
 window closes. It is not the source of truth for anything — it asks the tray.
 
-## IPC: a Unix socket in your own temp folder
+## IPC: a Unix socket in the temp folder
 
-- The tray listens on a Unix domain socket in the **per-user temp directory**, created with mode
-  **0600**. Only your user account can connect.
+- The tray listens on a Unix domain socket created with mode **0600**. macOS uses its per-user
+  temp directory; Linux includes your UID in the socket filename (`topframe-<uid>.sock`) because
+  its default temp directory may be shared. Only your user account can connect.
 - Messages are **JSON, one request per connection**. The tray answers and closes the connection.
 - **Any process running as you can talk to it.** That is the same trust boundary as a user-level
   daemon: a malicious program already running as you can ask for monitoring data or trigger the same
@@ -78,10 +79,13 @@ must work while the menu bar app is not running and the lid is shut.
 
 ## Outbound traffic
 
-The only network traffic is what the [Privacy section of the README](../README.md#privacy--security)
-lists: your configured probes and DNS queries, `captive.apple.com` once a minute for portal detection
-(switchable), `api.ipify.org` only if you turn on "Show public IP", and `api.github.com` only when you
-press "Check for updates". No telemetry, no account, no analytics.
+The network traffic is what the [Privacy section of the README](../README.md#privacy--security)
+lists: ICMP/TCP probes to configured targets; DNS latency probes to the system resolver and the
+built-in public resolvers `1.1.1.1`, `8.8.8.8` and `9.9.9.9` while that feature is on; `captive.apple.com`
+once a minute while captive-portal detection is on; `api.ipify.org` every 10 minutes only when
+"Show public IP" is on; `ipinfo.io` every 15 minutes while a VPN is connected and VPN location is
+enabled; and `api.github.com` every six hours when automatic update checks are on, or when a user
+checks manually. No telemetry, no account, no analytics.
 
 ## Reporting a vulnerability
 

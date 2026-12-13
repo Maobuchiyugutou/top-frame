@@ -35,8 +35,8 @@
     const layout = settings.layouts ??= { folders: [], snapshots: {}, internal: "", external: "" };
     const status = make("p", "", "mut small");
     status.setAttribute("role", "status");
-    const name = (label, used) => {
-      const value = prompt(label)?.trim();
+    const name = async (label, used, initial = "") => {
+      const value = (await window.TopFrameDialogs.text(label, initial))?.trim();
       if (!value) return null;
       if ([...value].length > 32 || used.some((n) => n.toLowerCase() === value.toLowerCase())) {
         status.textContent = "Choose a unique name of up to 32 characters.";
@@ -107,8 +107,8 @@
         const controls = make("div", "", "pill");
         if (i) controls.append(button("Move up", () => reposition(i, i - 1)));
         if (i < layout.folders.length - 1) controls.append(button("Move down", () => reposition(i, i + 1)));
-        controls.append(button("Rename", () => {
-          const value = name("Folder name", layout.folders.filter((f) => f !== folder).map((f) => f.name));
+        controls.append(button("Rename", async () => {
+          const value = await name("Folder name", layout.folders.filter((f) => f !== folder).map((f) => f.name), folder.name);
           if (value) { folder.name = value; change(); }
         }), button("Delete folder", () => { layout.folders.splice(i, 1); change(); }));
         lane.append(controls);
@@ -120,8 +120,8 @@
         folders.append(lane);
       });
       const names = Object.keys(layout.snapshots);
-      profiles.replaceChildren(make("strong", "Layout snapshots"), button("Save current layout", () => {
-        const value = name("Snapshot name", names);
+      profiles.replaceChildren(make("strong", "Layout snapshots"), button("Save current layout", async () => {
+        const value = await name("Snapshot name", names);
         if (!value) return;
         Object.defineProperty(layout.snapshots, value, { enumerable: true, configurable: true, writable: true,
           value: { bar: [...settings.bar], visible: [...settings.hide.visible], always_hidden: [...settings.hide.always_hidden], hidden: [...(settings.hide.hidden || [])] } });
@@ -149,9 +149,9 @@
         profiles.append(field(label, select(opts, layout[key], label, (value) => { layout[key] = value; save(); })));
       }
     }
-    view.append(button("New folder", () => {
+    view.append(button("New folder", async () => {
       if (layout.folders.length >= 12) { status.textContent = "Up to 12 folders are supported."; return; }
-      const value = name("Folder name", layout.folders.map((f) => f.name));
+      const value = await name("Folder name", layout.folders.map((f) => f.name));
       if (!value) return;
       layout.folders.push({ name: value, style: "pill", symbol: "▤", peek_ms: 0, apps: [] });
       change();

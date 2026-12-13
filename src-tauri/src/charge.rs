@@ -134,8 +134,8 @@ mod mcl {
 pub fn child_main(args: &[String]) -> i32 {
     let res = match args.first().map(String::as_str) {
         Some("set") => match args.get(1).and_then(|s| s.parse::<u8>().ok()) {
-            Some(p) if (50..=100).contains(&p) => mcl::set(p),
-            _ => Err("use: --charge set <50-100>".into()),
+            Some(p) if (80..=100).contains(&p) => mcl::set(p),
+            _ => Err("use: --charge set <80-100>".into()),
         },
         Some("full") => mcl::full_once(),
         _ => mcl::info(),
@@ -185,7 +185,7 @@ mod tests {
     #[test]
     fn reading_the_limit_changes_nothing() {
         match mcl::info() {
-            Ok(i) if i.supported => assert!((50..=100).contains(&i.limit) && !i.limits.is_empty(), "{i:?}"),
+            Ok(i) if i.supported => assert!((80..=100).contains(&i.limit) && !i.limits.is_empty(), "{i:?}"),
             other => eprintln!("no charge limit here: {other:?}"),
         }
     }

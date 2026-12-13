@@ -69,7 +69,7 @@ and [the release notes](CHANGELOG.md#100).
 
 - **One app instead of four.** The calm menu bar of Dimble, the network and DNS view of PingBar and the system monitor of Stats, plus keep-awake, a charge limit and a lid action.
 - **Tiny by design.** About **19–22 MB** of memory while idle, no web view until you open the dashboard, and the dashboard is a separate process that exits when you close it.
-- **Private.** No account, no telemetry. Everything stays on your Mac; the few outbound requests are listed under [Privacy & security](#privacy--security).
+- **Private.** No account, no telemetry. Settings and recorded history stay on your Mac; the app's outbound requests are listed under [Privacy & security](#privacy--security).
 - **Free and open.** GPL-3.0-or-later. It reimplements ideas from other open-source apps in Rust — see [Credits](#license--credits).
 
 ---
@@ -168,7 +168,7 @@ Five pillars. Each one is a click away in the dashboard, and every value can liv
 
 - ICMP latency to up to four hosts, **no root needed**, with optional `tcp:host:443` probes for hosts that drop ping.
 - Packet loss (passive or active), jitter, min / avg / max, a quality grade and a sparkline with loss marks.
-- **DNS**: resolver latency plus 1.1.1.1 / 8.8.8.8 / 9.9.9.9, one-click presets (Cloudflare, Google, Quad9, 114DNS, **dnscrypt-proxy**), custom servers and cache flush.
+- **DNS**: when resolver probing is on, latency checks go to the system resolver and the built-in public resolvers 1.1.1.1, 8.8.8.8 and 9.9.9.9. DNS settings also offer one-click presets (Cloudflare, Google, Quad9, 114DNS, **dnscrypt-proxy**), custom servers and cache flush.
 - **Captive portal** detection with an "Open login" button and optional DNS auto-revert; an **outage log** that survives restarts.
 - **Status dot** (PingBar-style): centre colour is latency, ring is packet loss, with amber and red loss thresholds.
 - **Speed test** (`networkQuality`): download/upload, latency under load, a bufferbloat grade and a verdict (Wi-Fi link vs internet line). **Per-app data usage** for today / 7 / 30 days, with CSV or JSON export.
@@ -322,9 +322,9 @@ Any web page can open a `topframe://` link, so links cannot arm the lid action o
 </details>
 
 <details>
-<summary><b>The 23 themes</b></summary>
+<summary><b>The 33 themes</b></summary>
 
-Settings › Appearance ships **23 themes**: System, Graphite, High Contrast, Midnight, Nord, Dracula, Solarized Light, Solarized Dark, Catppuccin Latte, Catppuccin Mocha, Tokyo Night, Gruvbox, Rosé Pine, Monokai, Ocean, Forest, Sunset, Paper, Candy Cane, Snowfall, Evergreen, Midnight Gold and String Lights. Each recolours the dashboard and settings (cards, rings, graphs and chips), and each has a `Theme: …` command in the palette.
+Settings › Appearance ships **33 themes**: System, Graphite, High Contrast, Midnight, Nord, Dracula, Solarized Light, Solarized Dark, Catppuccin Latte, Catppuccin Mocha, Tokyo Night, Gruvbox, Rosé Pine, Monokai, Ocean, Forest, Sunset, Paper, Candy Cane, Snowfall, Evergreen, Midnight Gold, String Lights, Nord Light, Gruvbox Light, Synthwave ’84, Kanagawa, Everforest, Ayu Mirage, Solar Flare, OLED Pure Black, Matcha and Blueprint. Each recolours the dashboard and settings (cards, rings, graphs and chips), and each has a `Theme: …` command in the palette.
 
 There is also an accent colour (nine swatches or any colour), text size (90–125%), a compact density, custom themes you export/edit/apply as JSON, and **Christmas lights** — a switchable string of twinkling bulbs across the top of the window, off by default.
 
@@ -382,14 +382,18 @@ On macOS 26 and later, allow Top Frame under System Settings › Menu Bar; Setti
 
 ## Privacy & security
 
-Everything stays on your Mac. The only traffic Top Frame generates:
+Settings and recorded history stay on your Mac. Top Frame has no telemetry or account; these are the network requests it makes:
 
-- ICMP / TCP probes and DNS queries to the hosts and resolvers you configure (defaults 1.1.1.1, 8.8.8.8, 9.9.9.9 and your system resolver);
+- ICMP / TCP probes to the targets you configure;
+- DNS latency checks to your system resolver and the built-in public resolvers `1.1.1.1`, `8.8.8.8` and `9.9.9.9`, every 20 seconds while **Probe DNS resolvers** is on (on by default). This fixed probe list is not the same as the DNS servers configured for macOS;
 - an HTTP request to `captive.apple.com` once a minute for portal detection (switch off in Settings);
 - `api.ipify.org` every 10 minutes **only if** you turn on "Show public IP";
-- `api.github.com` **only when** you press "Check for updates".
+- `ipinfo.io` for the VPN exit IP and approximate city/country every 15 minutes while a VPN is connected and VPN location is enabled (on by default; switch it off in Settings);
+- `api.github.com` every 6 hours while automatic update checks are enabled (on by default), and when you check for updates manually. Turn off automatic checks in Settings to stop the scheduled requests; `github.com` serves a release download only when you choose to install an available update.
+- `raw.githubusercontent.com` when you open the plugin gallery or install an item from it; gallery entries are pinned and verified.
+- A plugin whose manifest grants `permissions.network` can make network requests while it runs; enabled plugins run at their configured interval, even when the dashboard is closed. Plugins have no network access by default.
 
-Changing DNS or flushing the cache goes through macOS's own administrator dialog. Top Frame never stores a password. The tray and UI processes talk over a Unix socket (mode 0600) in your per-user temp folder. The optional root helper is installed only when you explicitly enable Lid Action or Power Bank mode, and is never required for monitoring, ping or icon hiding.
+Changing DNS or flushing the cache goes through macOS's own administrator dialog. Top Frame never stores a password. The tray and UI processes talk over a Unix socket (mode 0600) in the temp folder; Linux includes your UID in the socket filename to keep separate users isolated. The optional root helper is installed only when you explicitly enable Lid Action or Power Bank mode, and is never required for monitoring, ping or icon hiding.
 
 How the pieces fit together, and what each process is allowed to do: **[docs/SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTURE.md)**. To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
 
@@ -419,7 +423,7 @@ Found a visual problem with icon hiding, or a fix? **We want to hear it** — op
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | The two-process design, sampling and status items |
 | [docs/RAM.md](docs/RAM.md) | Memory and CPU numbers, and how to reproduce them |
 | [docs/COMPARISON.md](docs/COMPARISON.md) | Feature-by-feature parity with the apps it replaces |
-| [docs/THEMES.md](docs/THEMES.md) | All 23 themes, palette by palette |
+| [docs/THEMES.md](docs/THEMES.md) | All 33 themes, palette by palette |
 | [docs/SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTURE.md) | Privilege model, IPC socket and the root helper |
 | [docs/PLATFORMS.md](docs/PLATFORMS.md) | macOS, Windows and Linux: what is portable, the boundary contract, and the state of the port |
 | [docs/PLUGINS.md](docs/PLUGINS.md) | The plugin format, and installing one by pasting JSON |

@@ -1060,7 +1060,7 @@
     const [ad, au] = s.apps_total || [0, 0], other = s.today_down + s.today_up - ad - au;
     if (n === 1 && rows.length && other > (s.today_down + s.today_up) * 0.02) rows.push(["Other (short connections)", size(other)]);
     const key = n + JSON.stringify(rows); if (u.akey === key) return; u.akey = key;
-    u.apps.replaceChildren(...(rows.length ? rows.map(([a, b]) => liRow(a, b)) : [liRow(lastDash && lastDash.snap && (s.apps_total || [0, 0])[0] === 0 ? "Counting… (Settings › Ping & DNS turns it on or off)" : "No traffic yet", "")]));
+    u.apps.replaceChildren(...(rows.length ? rows.map(([a, b]) => liRow(a, b)) : [liRow(lastDash && lastDash.snap && (s.apps_total || [0, 0])[0] === 0 ? "Counting… (Settings › Network turns it on or off)" : "No traffic yet", "")]));
   }
   function drawUsage(s) {
     const u = tools.usage; if (!u) return;
@@ -1201,7 +1201,7 @@
     return b;
   };
   const signalBtn = (r, signal, label, danger = false) => btn(label, async () => {
-    if (signal === "kill" && !confirm(`Force-kill ${clean(r.name)} (pid ${r.pid})? Unsaved work may be lost.`)) return;
+    if (signal === "kill" && !(await window.TopFrameDialogs.confirm(`Force-kill ${clean(r.name)} (pid ${r.pid})? Unsaved work may be lost.`, { title: "Force-kill process?", confirmLabel: "Force-kill", danger: true }))) return;
     const x = await call("proc_signal", { pid: r.pid, signal }); toast(ok(x) ? `${clean(r.name)}: ${label.toLowerCase()}` : errText(x));
   }, `mini${danger ? " danger" : ""}`);
   const reniceControl = (r) => {
@@ -2234,7 +2234,7 @@
     bar2.append(
       btn("Export", async () => { const r = await call("settings_export"); if (ok(r)) { ta.value = r; msg.textContent = (await copyText(r)) ? "Copied to the clipboard" : "Select and copy the text"; } }),
       btn("Import", async () => { const r = await call("settings_import", { json: ta.value }); if (ok(r)) location.reload(); else say(msg, r); }),
-      btn("Reset to defaults", async () => { if (!confirm("Reset every Top Frame setting?")) return; const r = await call("settings_reset"); if (ok(r)) location.reload(); else msg.textContent = errText(r); }, "danger"),
+      btn("Reset to defaults", async () => { if (!(await window.TopFrameDialogs.confirm("Reset every Top Frame setting? This cannot be undone.", { title: "Reset settings?", confirmLabel: "Reset", danger: true }))) return; const r = await call("settings_reset"); if (ok(r)) location.reload(); else msg.textContent = errText(r); }, "danger"),
     );
     wrap.append(ta, bar2, msg);
     return [group("Backup", wrap)];

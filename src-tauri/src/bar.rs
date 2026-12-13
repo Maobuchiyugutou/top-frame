@@ -133,6 +133,17 @@ fn power_tip(s: &Snapshot, w: f32) -> String {
     t
 }
 
+/// The responsive host with the lowest latency, or the first host with samples when all are down.
+/// Every piece of the menu-bar widget uses this same target so its value, history and loss agree.
+fn ping_target(v: &ping::View) -> Option<&ping::Summary> {
+    v.targets
+        .iter()
+        .filter(|t| t.last.is_some())
+        .min_by(|a, b| a.last.unwrap_or(f32::INFINITY).total_cmp(&b.last.unwrap_or(f32::INFINITY)))
+        .or_else(|| v.targets.iter().find(|t| t.samples > 0))
+        .or_else(|| v.targets.first())
+}
+
 pub fn ping_text(cfg: &Settings, v: &ping::View) -> Option<String> {
     if v.targets.is_empty() {
         return None;
@@ -140,7 +151,7 @@ pub fn ping_text(cfg: &Settings, v: &ping::View) -> Option<String> {
     if v.targets.iter().all(|t| t.samples == 0) {
         return Some("…".into());
     }
-    match v.targets.iter().filter_map(|t| t.last).reduce(f32::min) {
+    match ping_target(v).and_then(|t| t.last) {
         Some(ms) => Some(format!("{}{}", if ms >= cfg.ping_warn_ms as f32 { "⚠ " } else { "" }, fmt::ms(ms))),
         None => Some("offline".into()),
     }
@@ -186,10 +197,11 @@ fn styled(style: &str, block: Part, hist: &Arc<[f32]>, max: f32, frac: f32) -> V
 
 /// PingBar's colour levels: latency for the centre, packet loss for the ring.
 pub fn ping_levels(cfg: &Settings, v: &ping::View) -> (u8, u8) {
+    let target = ping_target(v);
     let lat = if v.captive.state == "portal" {
         4
     } else {
-        match v.targets.iter().filter_map(|t| t.last).reduce(f32::min) {
+        match target.and_then(|t| t.last) {
             None => 5,
             Some(ms) => {
                 let warn = cfg.ping_warn_ms as f32;
@@ -205,8 +217,8 @@ pub fn ping_levels(cfg: &Settings, v: &ping::View) -> (u8, u8) {
             }
         }
     };
-    let samples = v.targets.iter().map(|t| t.samples).max().unwrap_or(0);
-    let loss = v.targets.iter().map(|t| t.loss).fold(0.0, f32::max);
+    let samples = target.map_or(0, |t| t.samples);
+    let loss = target.map_or(0.0, |t| t.loss);
     let ring = if (samples as u32) < cfg.loss_window.min(10) {
         3
     } else if loss >= cfg.loss_bad_pct as f32 {
@@ -310,16 +322,19 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
         },
         "ping" if style == "status" => {
             let (lat, loss) = ping_levels(cfg, v);
+            let target = ping_target(v);
             let tip = ping_text(cfg, v).map_or_else(|| "Ping off".into(), |t| format!("Ping {t}"));
-            let loss_pct = v.targets.iter().map(|t| t.loss).fold(0.0, f32::max);
-            Face { parts: vec![Part::Status { lat, loss }], tip: format!("{tip} · loss {loss_pct:.0}%") }
+            let loss_pct = target.map_or(0.0, |t| t.loss);
+            let host = target.map_or_else(String::new, |t| format!(" · {}", t.host));
+            Face { parts: vec![Part::Status { lat, loss }], tip: format!("{tip}{host} · loss {loss_pct:.0}%") }
         }
         "ping" => match ping_text(cfg, v) {
             Some(text) => {
                 // A lost probe is NaN ("no sample"), drawn as a gap; 0 would read as a 0 ms reply (#117).
-                let hist: Arc<[f32]> =
-                    v.targets.first().map(|t| t.hist.iter().map(|h| h.unwrap_or(f32::NAN)).collect()).unwrap_or_default();
-                let loss = v.targets.iter().map(|t| t.loss).fold(0.0, f32::max);
+                let target = ping_target(v);
+                let hist: Arc<[f32]> = target.map(|t| t.hist.iter().map(|h| h.unwrap_or(f32::NAN)).collect()).unwrap_or_default();
+                let loss = target.map_or(0.0, |t| t.loss);
+                let host = target.map_or_else(String::new, |t| format!(" · {}", t.host));
                 let warn = text.starts_with('⚠');
                 let (value, name) = if text == "offline" {
                     ("—".to_string(), "OFFLINE")
@@ -328,7 +343,7 @@ fn base_face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &C
                 };
                 Face {
                     parts: styled(style, block(cfg, name, value, "99ms"), &hist, cfg.ping_warn_ms as f32, loss / 100.0),
-                    tip: format!("Ping {text}"),
+                    tip: format!("Ping {text}{host} · loss {loss:.0}%"),
                 }
             }
             None => dash("Ping off"),
@@ -521,7 +536,7 @@ pub fn face(module: &str, cfg: &Settings, s: &Snapshot, v: &ping::View, ctx: &Ct
                 3
             }
             "temp" if s.thermal >= 2 => s.thermal,
-            "ping" => v.targets.first().map_or(0, |target| {
+            "ping" => ping_target(v).map_or(0, |target| {
                 ping_levels(cfg, v).0.max(if target.loss >= cfg.loss_bad_pct as f32 {
                     3
                 } else if target.loss >= cfg.loss_warn_pct as f32 {
@@ -981,6 +996,44 @@ mod tests {
         let down = face("ping", &cfg, &snap(), &view(None), &ctx);
         assert_eq!(down.parts[0], mini("OFFLINE", "—", "99ms"));
         assert_eq!(face("ping", &cfg, &snap(), &view(Some(14.2)), &ctx).parts[0], mini("PING", "14ms", "99ms"));
+    }
+
+    #[test]
+    fn ping_widget_keeps_latency_history_and_loss_on_the_same_host() {
+        let cfg = Settings::default();
+        let v = ping::View {
+            targets: vec![
+                ping::Summary {
+                    host: "lossy.example".into(),
+                    last: Some(50.0),
+                    loss: 90.0,
+                    samples: 10,
+                    hist: vec![Some(40.0), None],
+                    ..Default::default()
+                },
+                ping::Summary {
+                    host: "fast.example".into(),
+                    last: Some(10.0),
+                    loss: 0.0,
+                    samples: 10,
+                    hist: vec![Some(12.0), Some(10.0)],
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let bars_face = face("ping", &cfg, &snap(), &v, &Ctx::default());
+        assert_eq!(bars_face.parts[0], mini("PING", "10ms", "99ms"));
+        assert!(bars_face
+            .parts
+            .iter()
+            .any(|part| matches!(part, Part::Bars { vals, .. } if vals.len() == 2 && vals[0] == 12.0 && vals[1] == 10.0)));
+        assert!(bars_face.tip.contains("fast.example") && bars_face.tip.contains("loss 0%"));
+
+        let status_cfg = Settings { widgets: [("ping".into(), "status".into())].into_iter().collect(), ..cfg };
+        let status = face("ping", &status_cfg, &snap(), &v, &Ctx::default());
+        assert_eq!(status.parts, vec![Part::Status { lat: 0, loss: 0 }]);
+        assert!(status.tip.contains("fast.example") && status.tip.contains("loss 0%"));
     }
 
     #[test]

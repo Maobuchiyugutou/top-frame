@@ -24,6 +24,7 @@
     return { host, last: hist.at(-1), min: Math.min(...ok), avg: ok.reduce((a, b) => a + b, 0) / ok.length, max: Math.max(...ok),
       jitter: 2.4, loss: 100 * (hist.length - ok.length) / hist.length, samples: hist.length, hist: [...hist] }; };
   const GB = 1073741824;
+  const pluginList = [];
   let settings = { bar: ["cpu", "mem", "ping"], bar_mode: "items", bar_labels: true, bar_interval_s: 2, widgets: { cpu: "line" }, ping_hosts: ["https://1.1.1.1/", "https://8.8.8.8/"], ping_interval_s: 2,
     ping_warn_ms: 200, loss_window: 50, loss_mode: "passive", active_interval_s: 30, active_burst: 5, dns_probe: true, captive_check: true, dns_auto_revert: false, public_ip: false,
     battery_interval_s: 0, bar_text_only: false, hotkeys: {}, menu_hide: [], update_beta: false, loss_warn_pct: 3, loss_bad_pct: 10, sep_opacity: 30, clock_12h: false, timer_sound: true, ui_keep_s: 5, update_check: true, lid: { action: "poweroff", delay_s: 1, when: "any", ignore_external: false, notify: false, dry_run: false, arm_at_launch: false, armed: false, hook_enabled: false, hook: "", hook_timeout_s: 5, cancel_on_open: true, sound: false, page_enabled: false, page_url: "", page_secs: 25 }, paused: false, dock_icon: false, material: "solid", awake: { display: true, notify: true, start_at_launch: false, low_battery: 15, on_power: false, apps: ["Xcode"], wifi: [], battery_above: 0, cpu_above: 0, lid: false, default_minutes: 0, end_action: "none", timer: false, max_temp_c: 0, calls: false, audio: false, schedule: false, schedule_days: [0, 1, 2, 3, 4], schedule_from: 540, schedule_to: 1020 }, clocks: ["America/New_York", "Europe/Berlin", "Asia/Tokyo"],
@@ -67,7 +68,17 @@
     dvr_export: () => "/Downloads/topframe-incident.md",
     running_apps_light: () => Object.entries({ "com.apple.finder": "Finder", "com.apple.dt.Xcode": "Xcode", "com.apple.Safari": "Safari" }).map(([id, name]) => ({ id, name })),
     launch_app: () => "Opening app", bluetooth_set: ({ on }) => on ? "Bluetooth is on" : "Bluetooth is off",
-    plugin_list: () => [], plugin_gallery: () => ({ plugins: [], themes: [{ id: "nord-light", name: "Nord Light" }, { id: "matcha", name: "Matcha" }] }), theme_install: ({ source }) => { const r = { id: source, installed_at: Date.now() }; settings.theme_install = r; return r; }, plugin_install: ({ source }) => { const s = String(source).trim(); const title = (w) => w ? w[0].toUpperCase() + w.slice(1) : ""; if (s.startsWith("{")) { try { const j = JSON.parse(s); return { id: j.id || "demo", name: j.name || "Plugin", enabled: false }; } catch (_) {} } const raw = s.startsWith("gallery:") ? s.slice(8) : s; const id = raw.split("/").pop() || "demo"; const name = id.split(/[-_]/).filter(Boolean).map(title).join(" ") || "Plugin"; return { id, name, enabled: false }; }, plugin_remove: () => null, plugin_set_enabled: () => null, plugin_run: () => null, plugin_set_env: () => null,
+    plugin_list: () => [...pluginList], plugin_gallery: () => ({ plugins: [], themes: [{ id: "nord-light", name: "Nord Light" }, { id: "matcha", name: "Matcha" }] }), theme_install: ({ source }) => { const r = { id: source, installed_at: Date.now() }; settings.theme_install = r; return r; },
+    plugin_install: ({ source }) => {
+      const s = String(source).trim(), title = (w) => w ? w[0].toUpperCase() + w.slice(1) : "";
+      let plugin;
+      if (s.startsWith("{")) { try { const j = JSON.parse(s); plugin = { id: j.id || "demo", name: j.name || "Plugin", enabled: false, refreshSeconds: j.refreshSeconds || 60, timeoutSeconds: j.timeoutSeconds || 5, render: j.render || "menu-bar", permissions: { network: false }, envKeys: [] }; } catch (_) {} }
+      if (!plugin) { const raw = s.startsWith("gallery:") ? s.slice(8) : s; const id = raw.split("/").pop() || "demo"; plugin = { id, name: id.split(/[-_]/).filter(Boolean).map(title).join(" ") || "Plugin", enabled: false, refreshSeconds: 60, timeoutSeconds: 5, render: "menu-bar", permissions: { network: false }, envKeys: [] }; }
+      const old = pluginList.findIndex((item) => item.id === plugin.id); if (old >= 0) pluginList.splice(old, 1);
+      pluginList.push(plugin); return plugin;
+    },
+    plugin_remove: ({ id }) => { const i = pluginList.findIndex((item) => item.id === id); if (i < 0) return { __error: "unknown plugin" }; pluginList.splice(i, 1); return { removed: id }; },
+    plugin_set_enabled: () => null, plugin_run: () => null, plugin_set_env: () => null,
     powerbank_get: () => powerbank, powerbank_set: ({ on }) => (powerbank = on),
     settings_export: () => JSON.stringify(settings, null, 2), settings_import: () => settings, settings_reset: () => settings,
     procs: () => ({ cpu: [{ pid: 412, name: "WindowServer", cpu: 18.2, mem: 6.1e8, io: 0 }, { pid: 9921, name: "Xcode", cpu: 12.7, mem: 3.4e9, io: 1e6 }, { pid: 301, name: "kernel_task", cpu: 6.4, mem: 1.1e9, io: 0 }],

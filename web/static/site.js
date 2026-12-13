@@ -103,6 +103,10 @@ if (primary) {
     $('use', a).setAttribute('href', 'images/marks.svg#' + primary[2]);
     const label = a === closingButton ? $('[data-dl-label]', a) : [...a.childNodes].find(n => n.nodeType === 3 && n.textContent.trim());
     if (label) label.textContent = (a === closingButton ? '' : ' ') + primary[0];
+    if (a === macButton) {
+      const hint = $('.sr-only', a);
+      if (hint) hint.textContent = primary[2] === 'windows' ? 'Windows setup EXE' : 'Linux AppImage';
+    }
     a.removeAttribute('aria-haspopup');
   }
 }

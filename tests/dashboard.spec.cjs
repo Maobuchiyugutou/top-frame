@@ -38,6 +38,34 @@ test("a plugin can be pasted as JSON", async ({ page }) => {
   await expect(page.getByText("Kiosk installed disabled")).toBeVisible();
 });
 
+test("removing a plugin requires an in-app confirmation", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.prompt = () => { throw new Error("prompt is unavailable in WKWebView"); };
+    window.confirm = () => { throw new Error("confirm is unavailable in WKWebView"); };
+    window.alert = () => { throw new Error("alert is unavailable in WKWebView"); };
+  });
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Plugins" }).click();
+  await page.getByRole("textbox", { name: "Plugin source" }).fill("kiosk");
+  await page.getByRole("button", { name: "Install", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Remove", exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    window.__pluginRemoves = 0;
+    const invoke = window.__TAURI__.core.invoke;
+    window.__TAURI__.core.invoke = (name, args) => { if (args?.cmd === "plugin_remove") window.__pluginRemoves++; return invoke(name, args); };
+  });
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  let dialog = page.getByRole("dialog", { name: "Remove plugin?" });
+  await expect(dialog.getByText(/script, saved environment values and history/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  expect(await page.evaluate(() => window.__pluginRemoves)).toBe(0);
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  dialog = page.getByRole("dialog", { name: "Remove plugin?" });
+  await dialog.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByText("Kiosk removed")).toBeVisible();
+  expect(await page.evaluate(() => window.__pluginRemoves)).toBe(1);
+});
+
 test("network tools rank DNS and show configured TLS target", async ({ page }) => {
   await page.goto("/index.html#mock-net");
   await page.getByRole("button", { name: "Benchmark DNS" }).click();
@@ -261,16 +289,60 @@ test("changing the unsorted policy redraws the hide layout immediately", async (
   await expect(lanes.nth(0).getByText("Tailscale")).toBeVisible();
 });
 
-test("moving an app into and out of a folder updates the hide layout", async ({ page }) => {
+test("folder and snapshot names use in-app dialogs without browser prompts", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.prompt = () => { throw new Error("prompt is unavailable in WKWebView"); };
+    window.confirm = () => { throw new Error("confirm is unavailable in WKWebView"); };
+    window.alert = () => { throw new Error("alert is unavailable in WKWebView"); };
+  });
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "Hide icons" }).click();
-  page.once("dialog", (dialog) => dialog.accept("Work"));
   await page.getByRole("button", { name: "New folder" }).click();
+  let dialog = page.getByRole("dialog", { name: "Folder name" });
+  await dialog.getByRole("textbox", { name: "Folder name" }).fill("Work");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Rename" }).click();
+  dialog = page.getByRole("dialog", { name: "Folder name" });
+  await expect(dialog.getByRole("textbox", { name: "Folder name" })).toHaveValue("Work");
+  await dialog.getByRole("textbox", { name: "Folder name" }).fill("Projects");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save current layout" }).click();
+  dialog = page.getByRole("dialog", { name: "Snapshot name" });
+  await dialog.getByRole("textbox", { name: "Snapshot name" }).fill("Desk");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator(".pill > span").filter({ hasText: /^Desk$/ })).toBeVisible();
+
   const layout = page.locator(".group").filter({ has: page.getByText("Drag apps between the sections", { exact: false }) });
-  await page.getByRole("combobox", { name: "Add app to Work" }).selectOption("com.tailscale.ipn.macos");
+  await page.getByRole("combobox", { name: "Add app to Projects" }).selectOption("com.tailscale.ipn.macos");
   await expect(layout.getByText("Tailscale")).toHaveCount(0);
   await page.getByRole("button", { name: "Remove Tailscale" }).click();
   await expect(layout.getByText("Tailscale")).toBeVisible();
+});
+
+test("destructive actions use in-app confirmations without browser dialogs", async ({ page }) => {
+  page.setDefaultTimeout(5000);
+  page.setDefaultNavigationTimeout(10000);
+  await page.addInitScript(() => {
+    window.prompt = () => { throw new Error("prompt is unavailable in WKWebView"); };
+    window.confirm = () => { throw new Error("confirm is unavailable in WKWebView"); };
+    window.alert = () => { throw new Error("alert is unavailable in WKWebView"); };
+  });
+  await page.goto("/index.html#mock-proc");
+  await page.getByRole("button", { name: "More actions for Xcode" }).first().click();
+  const killButton = page.getByRole("button", { name: "KILL", exact: true });
+  await expect(killButton).toBeVisible();
+  await killButton.click();
+  let dialog = page.getByRole("dialog", { name: "Force-kill process?" });
+  await expect(dialog.getByText(/Unsaved work may be lost/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Force-kill" }).click();
+  await expect(page.locator("#toast")).toHaveText("Xcode: kill");
+
+  await page.goto("/index.html?dialog-test=1#mock-settings");
+  await page.getByRole("button", { name: "About" }).click();
+  await page.getByRole("button", { name: "Reset to defaults" }).click();
+  dialog = page.getByRole("dialog", { name: "Reset settings?" });
+  await dialog.getByRole("button", { name: "Reset" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("settings writes are serialized and closing flushes a pending edit", async ({ page }) => {

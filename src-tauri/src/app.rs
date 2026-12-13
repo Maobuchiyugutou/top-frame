@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     cell::RefCell,
-    collections::VecDeque,
+    collections::{BTreeSet, VecDeque},
     path::PathBuf,
     process::Child,
     sync::{
@@ -91,6 +91,7 @@ pub struct AppState {
     pub cfg: Mutex<Arc<Settings>>,
     cfg_path: PathBuf,
     data_dir: PathBuf,
+    usage_checkpoint: Arc<Mutex<history::Usage>>,
     snap: std::sync::RwLock<Arc<stats::Snapshot>>,
     ping: Arc<Mutex<ping::Shared>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
@@ -2256,14 +2257,20 @@ fn spawn_sampler(app: AppHandle) {
         .stack_size(1 << 20)
         .spawn(move || {
             let st = a.state::<AppState>();
-            let mut sampler = stats::Sampler::new(&st.data_dir.join("usage.json"));
+            let usage_path = st.data_dir.join("usage.json");
+            let mut sampler = stats::Sampler::new_with_checkpoint(&usage_path, Arc::clone(&st.usage_checkpoint));
             let mut recorder = dvr::Recorder::default();
             let mut bluetooth_at: Option<Instant> = None;
             let mut quota_at: Option<Instant> = None;
             let mut recorded_procs: Option<stats::Procs> = None;
             let mut processes_at: Option<Instant> = None;
-            let mut disk_health_at: Option<Instant> = None;
+            let mut disk_health_date: Option<String> = None;
             let mut charge_at: Option<Instant> = None;
+            let mut pending_leaks = BTreeSet::new();
+            let mut pending_quotas = Vec::new();
+            let mut pending_alerts: Vec<alerts::Alert> = Vec::new();
+            let mut pending_quota_date = String::new();
+            let pending_ssd_wear = Arc::new(AtomicBool::new(false));
             let debug = std::env::var_os("TOPFRAME_DEBUG").is_some();
             let (mut n, mut prev_captive, mut trimmed, mut watched) = (0u32, String::new(), Instant::now(), Instant::now());
             let mut apps_watched = Instant::now();
@@ -2371,6 +2378,13 @@ fn spawn_sampler(app: AppHandle) {
                         }
                     }
                     let view = lock(&st.ping).view();
+                    let today = history::local_date(now);
+                    if pending_quota_date != today {
+                        pending_quota_date.clone_from(&today);
+                        pending_quotas.clear();
+                    }
+                    let alert_hour = chrono::Timelike::hour(&chrono::Local::now());
+                    let alert_allowed = notifiable(&cfg, mode, alert_hour);
                     // Camera and microphone: two property reads, only while something shows or uses them.
                     let privacy = if !powerbank && (cfg.mode_auto.meeting || !quiet && (has("privacy") || aw.calls)) {
                         (system::camera_in_use(), system::mic_in_use())
@@ -2407,11 +2421,9 @@ fn spawn_sampler(app: AppHandle) {
                                 processes_at = Some(Instant::now());
                                 if let Some(procs) = recorded_procs.as_mut() {
                                     let top = procs.top(12);
-                                    for name in recorder.leak_tracker.observe(now, cfg.leak_hours, &top.mem) {
-                                        alerts::notify(
-                                            "Possible memory leak",
-                                            &format!("{name} grew continuously for {} hours.", cfg.leak_hours),
-                                        );
+                                    let leaks = recorder.leak_tracker.observe(now, cfg.leak_hours, &top.mem);
+                                    if cfg.alerts.enabled {
+                                        pending_leaks.extend(leaks);
                                     }
                                     recorder.top = cfg.dvr_enabled.then_some(top);
                                 } else {
@@ -2433,12 +2445,13 @@ fn spawn_sampler(app: AppHandle) {
                             None
                         };
                         if cfg.dvr_enabled && !quiet {
-                            if disk_health_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(3600)) {
-                                disk_health_at = Some(Instant::now());
+                            if disk_health_date.as_deref() != Some(today.as_str()) {
+                                disk_health_date = Some(today.clone());
                                 let path = st.data_dir.clone();
+                                let wear_pending = Arc::clone(&pending_ssd_wear);
                                 tauri::async_runtime::spawn(async move {
                                     if let Ok(Ok(true)) = blocking(move || dvr::record_disk_health(&path)).await {
-                                        alerts::notify("SSD wear increased", "SMART reported a higher percentage of life used.");
+                                        wear_pending.store(true, Relaxed);
                                     }
                                 });
                             }
@@ -2449,16 +2462,42 @@ fn spawn_sampler(app: AppHandle) {
                             let outage = matches!(event, Some(history::Event::Started));
                             let _ = recorder.record(&st.data_dir, now, &snap, outage);
                         }
-                        if !quiet && !cfg.app_quotas_mb.is_empty() && quota_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(20)) {
+                        if cfg.alerts.enabled
+                            && !quiet
+                            && !cfg.app_quotas_mb.is_empty()
+                            && quota_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(20))
+                        {
                             quota_at = Some(Instant::now());
                             let quotas = cfg.app_quotas_mb.iter().map(|(app, cap)| (app.clone(), cap * 1024 * 1024)).collect();
-                            let hour = chrono::Timelike::hour(&chrono::Local::now());
-                            if !alerts::quiet(hour, cfg.alerts.quiet_from, cfg.alerts.quiet_to) && mode != Some(modes::Mode::Meeting) {
-                                for quota in sampler.quota_alerts(&history::local_date(now), &quotas) {
+                            pending_quotas.extend(sampler.quota_alerts(&today, &quotas));
+                        }
+                        if !cfg.alerts.enabled {
+                            pending_leaks.clear();
+                            pending_quotas.clear();
+                            pending_ssd_wear.store(false, Relaxed);
+                        } else {
+                            if cfg.leak_hours == 0 {
+                                pending_leaks.clear();
+                            }
+                            if !cfg.dvr_enabled {
+                                pending_ssd_wear.store(false, Relaxed);
+                            }
+                            pending_quotas.retain(|quota| cfg.app_quotas_mb.contains_key(&quota.app));
+                            if alert_allowed {
+                                for name in std::mem::take(&mut pending_leaks) {
+                                    alerts::notify(
+                                        "Possible memory leak",
+                                        &format!("{name} grew continuously for {} hours.", cfg.leak_hours),
+                                    );
+                                }
+                                for quota in std::mem::take(&mut pending_quotas) {
                                     alerts::notify(
                                         "App network quota reached",
                                         &format!("{} used {} of {} today.", quota.app, fmt::gb(quota.used), fmt::gb(quota.limit)),
                                     );
+                                }
+                                if pending_ssd_wear.swap(false, Relaxed) {
+                                    alerts::notify("SSD wear increased", "SMART reported a higher percentage of life used.");
                                 }
                             }
                         }
@@ -2472,13 +2511,18 @@ fn spawn_sampler(app: AppHandle) {
                                 fired.extend(engine.evaluate_bluetooth(&devices));
                             }
                             drop(engine);
-                            let hour = {
-                                use chrono::Timelike;
-                                chrono::Local::now().hour()
-                            };
-                            // Quiet hours: the rules still keep their books, nothing is shown.
-                            if !alerts::quiet(hour, cfg.alerts.quiet_from, cfg.alerts.quiet_to) {
-                                for al in fired {
+                            // The engine keeps its books while quiet or in Meeting mode. Hold
+                            // newly fired notices until the shared gate opens instead of losing them.
+                            for al in fired {
+                                if let Some(index) = pending_alerts.iter().position(|old| old.key == al.key) {
+                                    pending_alerts[index] = al;
+                                } else {
+                                    pending_alerts.push(al);
+                                }
+                            }
+                            if alert_allowed {
+                                let mut remaining = Vec::new();
+                                for al in pending_alerts.drain(..) {
                                     let battery = al.key.starts_with("batt") || al.key.starts_with("bluetooth");
                                     let thermal = matches!(al.key, "thermal" | "temp");
                                     let group = if battery {
@@ -2498,9 +2542,14 @@ fn spawn_sampler(app: AppHandle) {
                                     };
                                     if show {
                                         alerts::notify_named(&al.title, &al.body, cfg.alert_sounds.get(group).map_or("", String::as_str));
+                                    } else {
+                                        remaining.push(al);
                                     }
                                 }
+                                pending_alerts = remaining;
                             }
+                        } else {
+                            pending_alerts.clear();
                         }
                         if cfg.dns_auto_revert && cost == modes::Cost::Normal {
                             dns_revert(&st, &prev_captive, &view.captive.state);
@@ -2574,6 +2623,12 @@ fn update_busy(st: &AppState) -> bool {
         || st.ui_open.load(Relaxed) > 0
         || lock(&st.lid).pending.is_some()
         || lock(&st.schedule).pending.is_some()
+}
+
+/// Shared notification gate for sampler-side notices that are not driven by the alert engine.
+/// `hour` is supplied by the caller so the predicate is deterministic in tests.
+fn notifiable(cfg: &Settings, mode: Option<modes::Mode>, hour: u32) -> bool {
+    cfg.alerts.enabled && mode != Some(modes::Mode::Meeting) && !alerts::quiet(hour, cfg.alerts.quiet_from, cfg.alerts.quiet_to)
 }
 
 /// Downloads and installs the latest release over this app, then restarts into it.
@@ -3979,7 +4034,7 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                 "" | "status" => charge_json(&["get"]).await,
                 "full" => charge_json(&["full"]).await,
                 "off" => charge_json(&["set", "100"]).await,
-                p if p.parse::<u8>().is_ok_and(|p| (50..=100).contains(&p)) => charge_json(&["set", p]).await,
+                p if p.parse::<u8>().is_ok_and(|p| (80..=100).contains(&p)) => charge_json(&["set", p]).await,
                 _ => Err("use: topframe charge <80-100>|off|full|status".into()),
             };
         }
@@ -4649,7 +4704,7 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
         }
         "charge_get" => charge_json(&["get"]).await,
         "charge_set" => {
-            let p = args.get("limit").and_then(Value::as_u64).filter(|p| (50..=100).contains(p)).ok_or("limit: 50-100")?.to_string();
+            let p = args.get("limit").and_then(Value::as_u64).filter(|p| (80..=100).contains(p)).ok_or("limit: 80-100")?.to_string();
             charge_json(&["set", &p]).await
         }
         "charge_full" => charge_json(&["full"]).await,
@@ -4836,6 +4891,7 @@ pub fn run() {
                 handle.path().app_config_dir()?
             };
             let cfg_path = data_dir.join("settings.json");
+            let usage_checkpoint = Arc::new(Mutex::new(history::Usage::load(&data_dir.join("usage.json"))));
             let first_run = !cfg_path.exists();
             let mut cfg = Settings::load(&cfg_path);
             tools::BETA.store(cfg.update_beta, Relaxed);
@@ -4850,6 +4906,7 @@ pub fn run() {
             app.manage(AppState {
                 cfg: Mutex::new(Arc::new(cfg.clone())),
                 cfg_path,
+                usage_checkpoint,
                 snap: std::sync::RwLock::new(Arc::new(stats::Snapshot::default())),
                 ping: shared,
                 tasks: Mutex::new(tasks),
@@ -4992,7 +5049,9 @@ pub fn run() {
         // Never quit just because no window is open.
         RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
         RunEvent::Exit => {
-            lock(&app.state::<AppState>().mode_effects).clear();
+            let st = app.state::<AppState>();
+            let _ = lock(&st.usage_checkpoint).save(&st.data_dir.join("usage.json"));
+            lock(&st.mode_effects).clear();
             modes::unhide_others();
             ui::close_all(app);
             // Releasing the assertion explicitly is polite; macOS also drops it when we exit.
@@ -5037,6 +5096,20 @@ mod tests {
         assert_eq!(rehide_delay(hide::Mode::Revealed, 0), None, "re-hide set to never");
         assert_eq!(rehide_delay(hide::Mode::All, 10), None, "reveal all stays until the next action (#113)");
         assert_eq!(rehide_delay(hide::Mode::Hidden, 10), None);
+    }
+
+    #[test]
+    fn notices_share_the_master_quiet_hours_and_meeting_gate() {
+        let mut cfg = Settings::default();
+        cfg.alerts.enabled = true;
+        cfg.alerts.quiet_from = 22;
+        cfg.alerts.quiet_to = 7;
+        assert!(notifiable(&cfg, None, 12));
+        assert!(!notifiable(&cfg, None, 23));
+        assert!(!notifiable(&cfg, None, 6));
+        assert!(!notifiable(&cfg, Some(modes::Mode::Meeting), 12));
+        cfg.alerts.enabled = false;
+        assert!(!notifiable(&cfg, None, 12));
     }
 
     #[test]

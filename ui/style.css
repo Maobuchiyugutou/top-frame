@@ -634,6 +634,16 @@ kbd { flex: none; padding: 2px 7px; border-radius: 6px; background: var(--well);
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .cmdk-p { background: var(--bar); } }
 
 
+/* In-app confirmation and name dialogs: WKWebView does not provide prompt/confirm UI. */
+.inapp-dialog-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, .38); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.inapp-dialog { width: min(100%, 420px); max-height: 90vh; overflow: auto; padding: 20px; border: .5px solid var(--edge); border-radius: 20px; background: var(--bar); color: var(--fg); box-shadow: var(--rim), 0 24px 60px rgba(0, 0, 0, .32); }
+.inapp-dialog h2 { margin: 0 0 10px; font-size: 16px; font-weight: 700; }
+.inapp-dialog p { margin: 0 0 14px; color: var(--fg2); line-height: 1.5; }
+.inapp-dialog-field { display: grid; gap: 6px; margin: 14px 0; color: var(--fg2); font-size: 12px; font-weight: 600; }
+.inapp-dialog-field input { width: 100%; min-width: 0; padding: 9px 11px; border: .5px solid var(--edge); border-radius: 10px; background: var(--well); color: var(--fg); -webkit-user-select: text; user-select: text; }
+.inapp-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.inapp-dialog-actions .danger { color: #fff; background: var(--bad); }
+
 /* ---------- Christmas lights (Settings › Appearance ▸ Christmas lights) ----------
    A string of bulbs across the top of the window. The wire is one stretched SVG, so it sags with
    the window; the bulbs sit along the same curve, placed by the script. Inert, and twinkling —

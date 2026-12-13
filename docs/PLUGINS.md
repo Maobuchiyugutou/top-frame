@@ -80,7 +80,9 @@ Rules, because a pasted blob is code that came from somewhere else:
 - `entry` may name a subfolder (`lib/run.sh`); absolute paths and `..` are refused.
 - The package is written at mode `0700`, the script at `0700`, and the script must be a fresh file —
   symlinks are not allowed anywhere in a package.
-- The plugin still installs **disabled**. Nothing runs until you enable it and press **Run now**.
+- The plugin still installs **disabled**. Enabling it permits automatic runs at its `refreshSeconds`
+  interval, even while the dashboard is closed. **Run now** triggers an additional immediate run.
+  If its manifest grants network access, those scheduled runs can make network requests.
 
 You can also save the same JSON as a file and install by path:
 `topframe plugin install ~/Downloads/plugin.json`. The CLI and the UI share this path.
