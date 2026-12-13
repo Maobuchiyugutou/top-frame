@@ -310,7 +310,7 @@ test("folder and snapshot names use in-app dialogs without browser prompts", asy
   dialog = page.getByRole("dialog", { name: "Snapshot name" });
   await dialog.getByRole("textbox", { name: "Snapshot name" }).fill("Desk");
   await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("Desk", { exact: true })).toBeVisible();
+  await expect(page.locator(".pill > span").filter({ hasText: /^Desk$/ })).toBeVisible();
 
   const layout = page.locator(".group").filter({ has: page.getByText("Drag apps between the sections", { exact: false }) });
   await page.getByRole("combobox", { name: "Add app to Projects" }).selectOption("com.tailscale.ipn.macos");
@@ -327,11 +327,13 @@ test("destructive actions use in-app confirmations without browser dialogs", asy
   });
   await page.goto("/index.html#mock-proc");
   await page.getByRole("button", { name: "More actions for Xcode" }).first().click();
-  await page.getByRole("button", { name: "KILL", exact: true }).click();
+  const killButton = page.getByRole("button", { name: "KILL", exact: true });
+  await expect(killButton).toBeVisible();
+  await killButton.click();
   let dialog = page.getByRole("dialog", { name: "Force-kill process?" });
   await expect(dialog.getByText(/Unsaved work may be lost/)).toBeVisible();
   await dialog.getByRole("button", { name: "Force-kill" }).click();
-  await expect(page.getByText("Xcode: kill")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Xcode: kill" })).toBeVisible();
 
   await page.goto("/index.html#mock-settings");
   await page.getByRole("button", { name: "About" }).click();
