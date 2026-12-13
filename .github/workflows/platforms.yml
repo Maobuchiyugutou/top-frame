@@ -61,9 +61,7 @@ jobs:
           cargo clippy --manifest-path src-tauri/Cargo.toml --features custom-protocol --all-targets --locked -- -D warnings 2>&1 | tee clippy.log
           result=${PIPESTATUS[0]}
           if [ "$result" -ne 0 ]; then
-            while IFS= read -r line; do
-              echo "::error::$line"
-            done < <(grep -E '^(error|warning| *-->)' clippy.log | head -n 30)
+            echo "::error::Clippy output (base64): $(tail -c 6000 clippy.log | base64 | tr -d '\r\n')"
           fi
           exit "$result"
 
