@@ -4,6 +4,16 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## 2.5.3
+
+### Fixed
+
+- Restore folder creation, renaming and layout saving with in-app dialogs that work in the macOS webview.
+- Apply Alerts, quiet hours and Meeting mode settings consistently to notifications.
+- Checkpoint daily network totals on graceful quit and avoid redundant daily disk-health checks.
+- Verify the latest published download assets before building the website and check the Homebrew cask checksum in CI.
+- Update plugin, privacy, theme and installation guidance.
+
 ## 2.5.2
 
 ### Fixed
