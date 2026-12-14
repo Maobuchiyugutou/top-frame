@@ -3952,8 +3952,9 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                 "install" => "plugin_install",
                 "enable" | "disable" => "plugin_set_enabled",
                 "run" => "plugin_run",
+                "open" => "plugin_open",
                 "remove" => "plugin_remove",
-                _ => return Err("use: topframe plugin list|install|enable|disable|run|remove".into()),
+                _ => return Err("use: topframe plugin list|install|enable|disable|run|open|remove".into()),
             };
             return plugin_action(st.data_dir.clone(), cmd, json!({"id":rest,"source":rest,"enabled":sub == "enable"})).await;
         }
@@ -4287,6 +4288,10 @@ async fn plugin_action(path: PathBuf, cmd: &str, args: Value) -> Result<Value, S
         "plugin_set_enabled" => plugins::set_enabled(&root, str_arg(&args, "id")?, bool_arg(&args, "enabled")?),
         "plugin_run" => plugins::run(&root, str_arg(&args, "id")?),
         "plugin_set_env" => plugins::set_env(&root, str_arg(&args, "id")?, &args["values"]),
+        "plugin_open" => match plugins::open_target(&root, str_arg(&args, "id")?)? {
+            Some(url) => open_with_system(&url),
+            None => Err("this plugin has nothing to open".into()),
+        },
         "plugin_remove" => plugins::remove(&root, str_arg(&args, "id")?),
         _ => Err("unknown plugin command".into()),
     })
@@ -4303,9 +4308,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
             let dash = Box::pin(dispatch(app, "dash", Value::Null)).await?;
             to_json(json!({"dash":dash,"settings":settings}))
         }
-        "plugin_list" | "plugin_gallery" | "plugin_install" | "plugin_set_enabled" | "plugin_run" | "plugin_remove" | "plugin_set_env" => {
-            plugin_action(st.data_dir.clone(), cmd, args).await
-        }
+        "plugin_list" | "plugin_gallery" | "plugin_install" | "plugin_set_enabled" | "plugin_run" | "plugin_remove" | "plugin_set_env"
+        | "plugin_open" => plugin_action(st.data_dir.clone(), cmd, args).await,
         "theme_install" => theme_install(app, &st, str_arg(&args, "source")?).await,
         "mode" => mode_action(&st, args["name"].as_str().unwrap_or("status")),
         "folder" => folder_action(app, &st, str_arg(&args, "action")?),

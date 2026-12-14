@@ -4,6 +4,19 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## Unreleased
+
+### Added
+
+- Plugins can describe themselves. Three optional manifest fields — `description`, `guide` and
+  `open` — make a plugin friendlier in **Settings › Plugins**: a one-line blurb under its name, a
+  **Guide** button that opens the plugin's own README or guide, and an **Open** button that launches
+  the thing the plugin drives. When `open` is absent, the first dropdown row that carries an `href`
+  is used, so a plugin with a linked menu gets the button for free. All three follow the same rules
+  as the dropdown itself — `http(s)`, or the one scheme the plugin declared in `urlScheme` — so the
+  button can never open anything a click on the row could not. The same target is reachable from the
+  command line with `topframe plugin open <id>`.
+
 ## 2.5.4
 
 ### Fixed

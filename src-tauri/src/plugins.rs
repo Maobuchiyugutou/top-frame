@@ -49,6 +49,16 @@ pub struct Manifest {
     /// back to the app it drives. Everything else in a row's `href` is still http(s) only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url_scheme: Option<String>,
+    /// One line on what the plugin is for, shown under its name in Settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// A link to the plugin's own guide or README, opened in the browser from Settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guide: Option<String>,
+    /// What the Settings "Open" button launches. When absent, the first dropdown row with an
+    /// `href` is used. http(s), or the one scheme this plugin declared in `urlScheme`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<String>,
 }
 fn default_refresh() -> u32 {
     60
@@ -87,6 +97,26 @@ fn validate_manifest(m: &mut Manifest) -> Result<(), String> {
             return Err("urlScheme must be a short scheme name, and not file, data, javascript or topframe".into());
         }
         m.url_scheme = Some(scheme);
+    }
+    if let Some(desc) = m.description.take() {
+        let trimmed = desc.trim();
+        if trimmed.is_empty() {
+            m.description = None;
+        } else if trimmed.chars().count() > 280 || trimmed.chars().any(char::is_control) {
+            return Err("description must be at most 280 characters and a single line".into());
+        } else {
+            m.description = Some(trimmed.to_string());
+        }
+    }
+    if let Some(guide) = m.guide.as_deref() {
+        if !(guide.starts_with("http://") || guide.starts_with("https://")) {
+            return Err("guide must be an http(s) link".into());
+        }
+    }
+    if let Some(open) = m.open.as_deref() {
+        if safe_href(open, m.url_scheme.as_deref()).is_none() {
+            return Err("open must be an http(s) link, or the scheme declared in urlScheme".into());
+        }
     }
     if !matches!(m.render.as_str(), "menu-bar" | "dashboard" | "both") {
         return Err("render must be menu-bar, dashboard, or both".into());
@@ -489,6 +519,9 @@ pub fn install_code(base: &Path, code: &str) -> Result<Value, String> {
         permissions: Permissions::default(),
         render: "menu-bar".into(),
         url_scheme: Some(code.clone()),
+        description: None,
+        guide: None,
+        open: None,
     };
     validate_manifest(&mut manifest)?;
     let script = bridge_script(&code, &name);
@@ -596,7 +629,7 @@ fn write_state(p: &Path, v: &Value) -> Result<(), String> {
 }
 fn record(p: &Path, m: &Manifest) -> Value {
     let s = state(p);
-    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"permissions":{"network":m.permissions.network},"envKeys":m.environment,"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false)})
+    json!({"id":m.id,"name":m.name,"enabled":s["enabled"].as_bool().unwrap_or(false),"refreshSeconds":m.refresh_seconds,"timeoutSeconds":m.timeout_seconds,"render":m.render,"urlScheme":m.url_scheme,"description":m.description,"guide":m.guide,"open":m.open,"permissions":{"network":m.permissions.network},"envKeys":m.environment,"lastRunMs":s["lastRunMs"],"durationMs":s["durationMs"],"exitCode":s["exitCode"],"signal":s["signal"],"stderr":s["stderr"],"output":s["output"],"items":s["items"],"paused":s["paused"].as_bool().unwrap_or(false)})
 }
 pub fn list(base: &Path) -> Result<Value, String> {
     Ok(Value::Array(dirs(base)?.iter().map(|(p, m)| record(p, m)).collect()))
@@ -1157,6 +1190,20 @@ pub fn link_for_menu_id(id: &str) -> Option<String> {
     PLUGIN_LINK_TARGETS.with(|links| links.borrow().get(id).cloned())
 }
 
+/// The URL a plugin's Settings "Open" button should launch: its manifest `open`, or the first
+/// dropdown row that carries an `href`. Both are checked against the scheme the plugin declared,
+/// so the button can never open anything the dropdown itself could not.
+pub fn open_target(base: &Path, id: &str) -> Result<Option<String>, String> {
+    let (p, m) = dirs(base)?.into_iter().find(|(_, m)| m.id == id).ok_or("plugin not found")?;
+    if let Some(open) = m.open.as_deref() {
+        return Ok(safe_href(open, m.url_scheme.as_deref()));
+    }
+    let s = state(&p);
+    Ok(s["items"].as_array().and_then(|items| {
+        items.iter().find_map(|line| line["options"]["href"].as_str().and_then(|v| safe_href(v, m.url_scheme.as_deref())))
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1359,6 +1406,9 @@ printf '%s\\n' \"$PLUGIN_TEST_SECRET\"\n"
             permissions: Permissions::default(),
             render: "menu-bar".into(),
             url_scheme: Some("KIOSK".into()),
+            description: None,
+            guide: None,
+            open: None,
         };
         validate_manifest(&mut good).unwrap();
         assert_eq!(good.url_scheme.as_deref(), Some("kiosk"), "scheme is lowercased");
@@ -1377,6 +1427,97 @@ printf '%s\\n' \"$PLUGIN_TEST_SECRET\"\n"
         // Nothing else sneaks through.
         assert!(safe_href("javascript:alert(1)", Some("kiosk")).is_none());
         assert!(safe_href("file:///etc/passwd", None).is_none());
+    }
+
+    #[test]
+    fn a_description_and_guide_are_optional_bounded_and_safe() {
+        let mut m = Manifest {
+            id: "w".into(),
+            name: "Wrapper".into(),
+            entry: "w.sh".into(),
+            refresh_seconds: 60,
+            timeout_seconds: 5,
+            environment: vec![],
+            permissions: Permissions::default(),
+            render: "menu-bar".into(),
+            url_scheme: Some("kiosk".into()),
+            description: Some("  Kiosk launcher  ".into()),
+            guide: Some("https://example.com/guide".into()),
+            open: Some("kiosk://open".into()),
+        };
+        validate_manifest(&mut m).unwrap();
+        assert_eq!(m.description.as_deref(), Some("Kiosk launcher"), "description is trimmed");
+
+        // A blank description is normalised away rather than refused.
+        let mut blank = Manifest { description: Some("   ".into()), ..m.clone() };
+        validate_manifest(&mut blank).unwrap();
+        assert!(blank.description.is_none());
+
+        // A guide must be a real link; a description must stay one short line.
+        for bad in [
+            Manifest { guide: Some("kiosk://open".into()), ..m.clone() },
+            Manifest { guide: Some("javascript:alert(1)".into()), ..m.clone() },
+            Manifest { description: Some("x".repeat(281)), ..m.clone() },
+            Manifest { description: Some("two\nlines".into()), ..m.clone() },
+        ] {
+            let mut bad = bad;
+            assert!(validate_manifest(&mut bad).is_err());
+        }
+
+        // `open` may be http(s) or the plugin's own scheme, and nothing else.
+        for (value, ok) in [
+            ("https://example.com/app", true),
+            ("kiosk://open", true),
+            ("other://open", false),
+            ("topframe://pause", false),
+            ("file:///etc/passwd", false),
+        ] {
+            let mut m = Manifest { open: Some(value.into()), ..m.clone() };
+            assert_eq!(validate_manifest(&mut m).is_ok(), ok, "open={value}");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_plugins_open_button_follows_its_manifest_or_its_first_row() {
+        let base = std::env::temp_dir().join(format!(
+            "topframe-open-{}-{}",
+            std::process::id(),
+            TEMP_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&base).unwrap();
+        crate::platform::proc::set_mode(&base, 0o700).unwrap();
+        // `open` wins outright, even when rows also carry a link.
+        let blob = json!({
+            "id":"kiosk", "name":"Kiosk", "entry":"kiosk.sh", "refreshSeconds":30,
+            "timeoutSeconds":5, "render":"menu-bar", "urlScheme":"kiosk",
+            "open":"kiosk://open",
+            "script":"#!/bin/sh\nprintf '%s\\n' 'Kiosk idle'\nprintf -- '---\\n'\nprintf 'Open Kiosk | href=other://nope\\n'\n"
+        });
+        install_paste(&base, &blob.to_string()).unwrap();
+        assert_eq!(open_target(&base, "kiosk").unwrap().as_deref(), Some("kiosk://open"));
+
+        // Without `open`, the first row that carries a valid href is used — and an href that the
+        // plugin's own scheme does not cover is skipped rather than exposed.
+        let bare = json!({
+            "id":"plain", "name":"Plain", "entry":"plain.sh", "refreshSeconds":30,
+            "timeoutSeconds":5, "render":"menu-bar",
+            "script":"#!/bin/sh\nprintf '%s\\n' 'Plain'\nprintf -- '---\\n'\nprintf 'Go | href=javascript:alert(1)\\n'\nprintf 'Docs | href=https://example.com/docs\\n'\n"
+        });
+        install_paste(&base, &bare.to_string()).unwrap();
+        set_enabled(&base, "plain", true).unwrap();
+        run(&base, "plain").unwrap();
+        assert_eq!(open_target(&base, "plain").unwrap().as_deref(), Some("https://example.com/docs"));
+
+        // A plugin whose rows carry nothing openable reports so, and an unknown id is an error.
+        let quiet = json!({
+            "id":"quiet", "name":"Quiet", "entry":"quiet.sh", "refreshSeconds":30,
+            "timeoutSeconds":5, "render":"menu-bar", "script":"#!/bin/sh\nprintf '%s\\n' 'Quiet'\n"
+        });
+        install_paste(&base, &quiet.to_string()).unwrap();
+        assert_eq!(open_target(&base, "quiet").unwrap(), None);
+        assert!(open_target(&base, "missing").is_err());
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[cfg(target_os = "macos")]

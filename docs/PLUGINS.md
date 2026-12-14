@@ -22,12 +22,15 @@ A local package is a folder containing `plugin.json` and an executable entry poi
 {
   "id": "build-status",
   "name": "Build status",
+  "description": "Latest CI status for the main branch",
   "entry": "status.sh",
   "refreshSeconds": 60,
   "timeoutSeconds": 5,
   "environment": ["BUILD_LABEL"],
   "permissions": { "network": false },
-  "render": "both"
+  "render": "both",
+  "open": "https://ci.example.com/builds",
+  "guide": "https://example.com/build-status/readme"
 }
 ```
 
@@ -35,6 +38,18 @@ A local package is a folder containing `plugin.json` and an executable entry poi
 that this plugin's dropdown rows may open, which is how a wrapper hands a click back to the app it
 drives; `http` and `https` rows always work and dangerous schemes can never be declared. See
 [TOP-BAR-COMPATIBLE.md](TOP-BAR-COMPATIBLE.md).
+
+Three optional fields make the plugin friendlier in Settings. `description` is one short line (at
+most 280 characters) shown under the name. `guide` is an `http(s)` link to the plugin's own README or
+guide, opened in the browser by a **Guide** button. `open` is what the **Open** button launches —
+`http(s)`, or the scheme the plugin declared in `urlScheme`. When `open` is absent, the first
+dropdown row that carries an `href` is used instead, so a plugin with a linked menu gets the button
+for free. Both the button and the command line use the same rules as the dropdown, so nothing can be
+opened that a click on the row could not:
+
+```console
+$ topframe plugin open build-status
+```
 
 ## An app code
 
