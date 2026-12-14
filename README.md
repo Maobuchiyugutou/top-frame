@@ -8,7 +8,7 @@
 <h1 align="center">Top Frame</h1>
 
 <p align="center">
-  <b>Your whole menu bar, in one tiny native app.</b><br>
+  <b>A lightweight macOS menu bar monitor &amp; manager.</b><br>
   Hide menu bar icons, watch every stat, and see your network — free, open source, and about 19–22 MB idle.
 </p>
 
