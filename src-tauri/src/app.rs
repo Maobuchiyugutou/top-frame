@@ -3085,10 +3085,21 @@ fn rebuild_bar(app: &AppHandle) {
     });
 }
 
+/// Rebuild Top Frame's built-in menu bar items. Call on the main thread.
+pub(crate) fn rebuild_own_bar(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let cfg = st.effective_cfg();
+    if let Some(m) = st.menu.get() {
+        if let Err(e) = bar::rebuild(app, &mut lock(&st.bar), &cfg, &m.menu) {
+            eprintln!("topframe: menu bar items: {e}");
+        }
+    }
+}
+
 /// Hides (or reveals) once macOS has placed Top Frame's own status items: an assertion made
 /// before that swallows them for good, so the app looks like it never started. Waits for our
 /// windows only (#74), up to 3 s. Any hide change in the meantime cancels this (#119).
-fn hide_after_placed(app: &AppHandle, mode: hide::Mode) {
+pub(crate) fn hide_after_placed(app: &AppHandle, mode: hide::Mode) {
     let a = app.clone();
     let gen = app.state::<AppState>().hide_gen.load(Relaxed);
     tauri::async_runtime::spawn(async move {
@@ -3916,6 +3927,8 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         "settings" => ui::open(app, "settings", None),
         "pause" | "resume" => set_paused(app, action == "pause"),
         "stats" => return to_json(stats_text(&st)),
+        "bar_rects" => return to_json(bar::rects(&lock(&st.bar))),
+        "plugin_rects" => return to_json(on_main(app, plugins::rects).await.unwrap_or_default()),
         "theme" => {
             let source = arg.strip_prefix("install ").ok_or("use: topframe theme install ID|URL")?;
             return theme_install(app, &st, source).await;
@@ -4091,6 +4104,45 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
         // `move <app name or bundle id> visible|hidden|always-hidden`, like `dimble://move`.
         "move" => {
             let (who, to) = arg.rsplit_once(' ').ok_or("use: topframe move <app> visible|hidden|always-hidden")?;
+            // A plugin's status item is Top Frame's own. Re-create just that one item, so macOS
+            // sees it appear (and places it) instead of leaving a never-placed, invisible item.
+            // Never rebuild the built-in items here: a burst of destroy/create is what wedged
+            // macOS 27's menu bar agent.
+            if let Ok(list) = plugins::list(&st.data_dir.join("plugins")) {
+                let found = list.as_array().and_then(|all| {
+                    all.iter().find(|p| {
+                        p["id"].as_str().is_some_and(|v| v.eq_ignore_ascii_case(who))
+                            || p["name"].as_str().is_some_and(|v| v.eq_ignore_ascii_case(who))
+                    })
+                });
+                if let Some(plugin) = found {
+                    let id = plugin["id"].as_str().unwrap_or("").to_string();
+                    if !plugin["enabled"].as_bool().unwrap_or(false) {
+                        return Err(format!("plugin {id} is disabled"));
+                    }
+                    if !matches!(plugin["render"].as_str().unwrap_or("both"), "menu-bar" | "both") {
+                        return Err(format!("plugin {id} does not render in the menu bar"));
+                    }
+                    if to != "visible" {
+                        return Err("a plugin's own item can only be moved to visible".into());
+                    }
+                    let a = app.clone();
+                    let gone = id.clone();
+                    let removed = on_main(app, move || plugins::remove_one(&a, &gone)).await.unwrap_or(false);
+                    // A short settle between the one removal and the one addition; a synchronous
+                    // burst is what the menu bar agent chokes on.
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    let a = app.clone();
+                    let (wanted, list) = (id.clone(), list.clone());
+                    let placed = on_main(app, move || plugins::place_one(&a, &list, &wanted)).await;
+                    return match placed {
+                        Some(Ok(true)) => to_json(json!({"plugin": id, "section": "visible", "recreated": removed})),
+                        Some(Ok(false)) => Err(format!("{id} has no menu bar line to place")),
+                        Some(Err(e)) => Err(format!("move {id}: {e}")),
+                        None => Err("the menu bar did not answer".into()),
+                    };
+                }
+            }
             let apps = on_main(app, || hide::running_apps(false)).await.unwrap_or_default();
             let w = who.to_lowercase();
             let bundle = apps
@@ -4955,6 +5007,13 @@ pub fn run() {
 
             let parts = build_menu(&handle, &cfg)?;
             let st = handle.state::<AppState>();
+            // Plugin items first: macOS puts each new status item at the left end, so creating
+            // them before the built-ins keeps them out of the overflow when the bar is full.
+            if let Ok(list) = plugins::list(&st.data_dir.join("plugins")) {
+                if let Err(e) = plugins::sync_trays(&handle, &list) {
+                    eprintln!("topframe: plugin menu: {e}");
+                }
+            }
             bar::rebuild(&handle, &mut lock(&st.bar), &mode_cfg(&st, Arc::new(cfg.clone())), &parts.menu)?;
             layouts::sync_tray(&handle, &cfg.layouts, true)?;
             let _ = st.menu.set(parts);

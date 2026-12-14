@@ -902,6 +902,21 @@ pub fn mark_paused(bar: &mut Bar) {
     }
 }
 
+/// Where AppKit actually put each status item, for diagnostics.
+pub fn rects(bar: &Bar) -> Vec<serde_json::Value> {
+    bar.items
+        .iter()
+        .map(|it| {
+            let r = it.tray.rect().ok().flatten();
+            serde_json::json!({
+                "module": it.module,
+                "parts": it.parts.len(),
+                "rect": r.and_then(|r| serde_json::to_value(r).ok())
+            })
+        })
+        .collect()
+}
+
 /// One entry per status item, in order, for `doctor`: the module and whether it draws now.
 pub fn summary(bar: &Bar) -> String {
     bar.items
