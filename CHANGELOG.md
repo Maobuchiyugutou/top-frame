@@ -4,7 +4,7 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
-## Unreleased
+## 2.5.4
 
 ### Fixed
 
