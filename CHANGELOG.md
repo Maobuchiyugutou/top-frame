@@ -136,7 +136,8 @@ release replaces it; nothing else changed.
 ## 2.4.0 — Full Frame
 
 **The VPN, in the dashboard, with the numbers the tunnel actually has.** This rolls up the interim
-2.3.1 to 2.3.4 builds (each was a fix for the one before it) into the version to install.
+2.3.1 to 2.3.4 builds — the menu bar stat's fixes and the move to the dashboard — into the version
+to install.
 
 ### Added
 
@@ -146,55 +147,24 @@ release replaces it; nothing else changed.
   public IP from the lookup that already ran — so the card costs no new requests and no new
   permissions.
 
-2.4.1 makes the card actually work: it fixes the dashboard freeze and gives the MTU row a value.
-The battery page that shipped beside it grew into 2.5.0, and is told there.
-
-## 2.3.4
-
-**The VPN card is never blind.** The tunnels are read while the dashboard is open even in the
-read-as-little-as-possible modes, so Battery Saver and power bank mode show the real state.
-
-### Fixed
-
-- Battery Saver, Cooldown and power bank mode sampled the interfaces only for the heavy dashboard
-  path, so the VPN card could show `Off` with a tunnel carrying the default route.
-- The card's hint said the exit lookup runs "while the dashboard is open"; it runs while a tunnel
-  is up.
-
-## 2.3.3
-
-**VPN data, always.** The tunnel is read on every sample instead of only when the alert or the
-dashboard asked for it.
-
-### Fixed
-
-- The VPN card could say `Off` with a tunnel up, because the snapshot only carried the tunnels when
-  the dashboard's heavy sampling ran. They are read on every sample now, so the card, the number and
-  `topframe status` all agree with the system.
-- The exit location is looked up while a tunnel is up, no matter which window is open.
-
-## 2.3.2
-
-**VPN in the dashboard.** The VPN is on the dashboard when you open it, not in the menu bar.
-
-### Added
-
-- A `VPN` card in the overview: `On` or `Off`, the interface and address behind the default route,
-  and the approximate exit location. This is the default way to see it.
-
 ### Changed
 
-- The simple view's default numbers include `VPN`.
-- The menu bar module still exists for anyone who adds it, but it is no longer the default.
-
-## 2.3.1
-
-**VPN stat fix.** The VPN module showed `OFF` on every Mac.
+- The VPN is on the dashboard by default, not in the menu bar. The module still exists for anyone who
+  adds it, and the simple view's default numbers include `VPN`.
 
 ### Fixed
 
-- The tunnel list was read only when the VPN alert was on, so the new VPN module had nothing to
-  draw and always said `OFF`. It is now collected whenever the module is in the menu bar.
+- The VPN module showed `OFF` on every Mac: the tunnel list was read only when the VPN alert was on,
+  so the stat had nothing to draw. It is collected whenever the module is in the menu bar, and read
+  on every sample instead of only when the alert or the dashboard asked for it, so the card, the
+  number and `topframe status` all agree with the system.
+- The card could still say `Off` with a tunnel up under Battery Saver, Cooldown and power bank mode,
+  which sampled the interfaces only for the heavy dashboard path.
+- The card's hint said the exit lookup runs "while the dashboard is open"; it runs while a tunnel is
+  up.
+
+2.4.1 makes the card actually work: it fixes the dashboard freeze and gives the MTU row a value.
+The battery page that shipped beside it grew into 2.5.0, and is told there.
 
 ## 2.3.0
 
