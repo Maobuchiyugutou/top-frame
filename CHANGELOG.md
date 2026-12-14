@@ -110,42 +110,23 @@ may still disappear, newly launched items can briefly disappear before the next 
 hidden items can briefly appear when macOS needs to restore other icons. This needs verification
 on macOS 27; the changes do not guarantee behavior for every menu bar item.
 
-## 2.4.1
+## 2.3.0 – 2.4.1 — Full Frame
 
-**2.4.0 could freeze the dashboard. This fixes it.**
-
-### Fixed
-
-- A deadlock between the dashboard's reply and the sampler: the reply held the VPN lookup's lock
-  for the whole time it was being built, while the sampler held the configuration lock and then
-  waited for that same VPN lock. Each waited on the other, so the dashboard sat on "Starting…" and
-  the menu bar stopped updating, with no way back except quitting the app. Every lock the reply
-  needs is now read and released as its own statement before the reply is built, and the sampler
-  uses `try_lock` for the VPN lookup so it can never be parked by a reply.
-- The uptime row tolerates a missing number instead of waiting for one.
-- The VPN card's MTU row now actually appears. macOS publishes an interface's MTU only on its
-  `AF_LINK` entry, while the tunnel's address is on a separate IPv4 entry with no `if_data`, so the
-  row had nothing to show. It is read once per interface now, in the host's byte order, and a value
-  outside 1–65535 is dropped rather than displayed. `utun4` reads 1420, `en0` 1500.
-
-### Note
-
-2.4.0 was withdrawn (marked prerelease, then superseded by this build). If it was installed, this
-release replaces it; nothing else changed.
-
-## 2.4.0 — Full Frame
-
-**The VPN, in the dashboard, with the numbers the tunnel actually has.** This rolls up the interim
-2.3.1 to 2.3.4 builds — the menu bar stat's fixes and the move to the dashboard — into the version
-to install.
+**The VPN, from a menu bar stat to a dashboard card, with every fix in between.** Six builds — the
+stat, the move to the dashboard, and the fixes each one needed — rolled into the version to install.
 
 ### Added
 
+- The `VPN` menu bar module: `ON` with the exit country code while a tunnel carries the default
+  route, `OFF` when none does. The tooltip names the interface, its address and the approximate city.
 - The VPN card in the dashboard Overview, right after Network: the state, the interface, the tunnel
   address, the exit location, the public IP, the tunnel's MTU and how long it has been connected.
   All of it comes from data already read — the address and MTU from the interface list, the city and
   public IP from the lookup that already ran — so the card costs no new requests and no new
   permissions.
+- Settings › Network › VPN exit location (on by default): while a tunnel is up and the VPN stat or the
+  dashboard is visible, asks ipinfo.io for the approximate city and country every 15 minutes. The
+  value is dropped when the tunnel ends.
 
 ### Changed
 
@@ -155,29 +136,24 @@ to install.
 ### Fixed
 
 - The VPN module showed `OFF` on every Mac: the tunnel list was read only when the VPN alert was on,
-  so the stat had nothing to draw. It is collected whenever the module is in the menu bar, and read
-  on every sample instead of only when the alert or the dashboard asked for it, so the card, the
-  number and `topframe status` all agree with the system.
-- The card could still say `Off` with a tunnel up under Battery Saver, Cooldown and power bank mode,
-  which sampled the interfaces only for the heavy dashboard path.
-- The card's hint said the exit lookup runs "while the dashboard is open"; it runs while a tunnel is
-  up.
+  so the stat had nothing to draw.
+- The card could say `Off` with a tunnel up, because the snapshot only carried the tunnels when the
+  dashboard's heavy sampling ran. They are read on every sample now, so the card, the number and
+  `topframe status` all agree with the system — under Battery Saver, Cooldown and power bank mode
+  too.
+- The dashboard could freeze on "Starting…" and the menu bar stop updating after the card shipped:
+  the reply and the sampler each waited on a lock the other held. Every lock is now read and released
+  before the reply is built, and the sampler uses `try_lock` so it can never be parked.
+- The VPN card's MTU row now actually appears, read once per interface in the host's byte order
+  (`utun4` reads 1420, `en0` 1500).
+- The uptime row tolerates a missing number instead of waiting for one.
 
-2.4.1 makes the card actually work: it fixes the dashboard freeze and gives the MTU row a value.
-The battery page that shipped beside it grew into 2.5.0, and is told there.
+There are more fixes in this run than fit here — the exit lookup that only ran while the dashboard
+was open, the card's misleading hint, and the rest. The full list is in the
+[release history](https://github.com/OLLAMA123/top-frame/releases).
 
-## 2.3.0
-
-**VPN status.** A menu bar stat for the VPN, with the exit location.
-
-### Added
-
-- `VPN` menu bar module: `ON` with the exit country code while a tunnel carries the default route,
-  `OFF` when none does. The tooltip names the interface, its address and the approximate city.
-- Settings › Network › VPN exit location (on by default): while a tunnel is up and the VPN stat or the
-  dashboard is visible, asks ipinfo.io for the approximate city and country every 15 minutes.
-  The value is dropped when the tunnel ends.
-- The dashboard's VPN number shows the same location next to the interface and address.
+2.4.0 was withdrawn (marked prerelease, then superseded by the build after it); nothing else changed.
+The battery page that shipped beside all this grew into 2.5.0, and is told there.
 
 ## 2.2.0
 
