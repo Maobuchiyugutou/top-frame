@@ -2229,15 +2229,9 @@ fn sync_mode(app: &AppHandle, st: &AppState, cfg: &Settings) {
     }
     restart_ping(st, cfg);
     rebuild_bar(app);
-    if next == Some(modes::Mode::Meeting) && hide::supported() {
-        let a = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            let st = a.state::<AppState>();
-            if active_mode(&st) == Some(modes::Mode::Meeting) {
-                let _ = hide::activate(&[0], &[hide::OWN_ID.into()]);
-            }
-        });
-    } else if previous == Some(modes::Mode::Meeting) && hide::supported() {
+    // Entering Meeting needs nothing more: `rebuild_bar` above puts the meeting bar in place once
+    // Top Frame's items are placed (an assertion made before that would swallow them).
+    if previous == Some(modes::Mode::Meeting) && next != Some(modes::Mode::Meeting) && hide::supported() {
         let a = app.clone();
         let _ = app.run_on_main_thread(move || {
             let st = a.state::<AppState>();
@@ -3078,7 +3072,7 @@ fn rebuild_bar(app: &AppHandle) {
         if let Err(e) = layouts::sync_tray(&a, &cfg.layouts, active_mode(&st) != Some(modes::Mode::Meeting)) {
             eprintln!("topframe: folder menu: {e}");
         }
-        if mode != hide::Mode::All {
+        if mode != hide::Mode::All || (active_mode(&st) == Some(modes::Mode::Meeting) && hide::supported()) {
             hide_after_placed(&a, mode);
         }
         st.wake();
@@ -3172,7 +3166,7 @@ fn watch_apps(app: &AppHandle) {
             return;
         }
         let meeting = active_mode(&st) == Some(modes::Mode::Meeting);
-        if (woke || screens_changed) && !meeting {
+        if woke || screens_changed {
             debug("menu bar: the Mac woke or the displays changed, rebuilding the items");
             rebuild_bar(&a);
             return;
@@ -3245,6 +3239,7 @@ fn reapply_soon(app: &AppHandle) {
             }
             let rules = hide_rules(&st, &st.effective_cfg().hide);
             let r = match hide::mode() {
+                _ if active_mode(&st) == Some(modes::Mode::Meeting) => hide::meeting(),
                 hide::Mode::Hidden => hide::apply(&rules, hide::Mode::Hidden, false),
                 hide::Mode::Revealed => hide::rehide_always(&rules),
                 hide::Mode::All => return,
@@ -3285,7 +3280,9 @@ fn watch_icons(app: &AppHandle) {
 fn do_hide(app: &AppHandle, mode: hide::Mode, settings: &HideSettings, force: bool) -> Result<(), String> {
     let st = app.state::<AppState>();
     let cfg = hide_rules(&st, settings);
-    let result = hide::apply(&cfg, mode, force);
+    // Meeting mode's bare bar wins over every hide action until the meeting ends; before, a
+    // rebuild or a re-hide put the normal hiding back in the middle of it.
+    let result = if active_mode(&st) == Some(modes::Mode::Meeting) { hide::meeting() } else { hide::apply(&cfg, mode, force) };
     if result == Ok(hide::Applied::Released) {
         reapply_soon(app);
     }
@@ -3325,6 +3322,12 @@ fn schedule_rehide(app: &AppHandle, gen: u64, secs: u32) {
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(secs as u64)).await;
+        // Hiding re-lays out the bar, which closes the menu of the icon you revealed to use: wait
+        // while a menu is open, for a minute at most (a panel some app never closes must not stop it).
+        let until = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < until && a.state::<AppState>().hide_gen.load(Relaxed) == gen && mouse::menu_open(&mouse::windows()) {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
         hide_post_as(&a, hide::Mode::Hidden, gen);
     });
 }
@@ -4102,9 +4105,10 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
             }
             apply_settings(app, &st, new)?;
         }
-        // `move <app name or bundle id> visible|hidden|always-hidden`, like `dimble://move`.
+        // `move <app name or bundle id> visible|hidden|always-hidden|forget`, like `dimble://move`.
+        // `forget` takes the app out of every section, so it follows "Keep other apps visible" again.
         "move" => {
-            let (who, to) = arg.rsplit_once(' ').ok_or("use: topframe move <app> visible|hidden|always-hidden")?;
+            let (who, to) = arg.rsplit_once(' ').ok_or("use: topframe move <app> visible|hidden|always-hidden|forget")?;
             // A plugin's status item is Top Frame's own. Re-create just that one item, so macOS
             // sees it appear (and places it) instead of leaving a never-placed, invisible item.
             // Never rebuild the built-in items here: a burst of destroy/create is what wedged
@@ -4153,6 +4157,8 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                 .or_else(|| (who.contains('.') && crate::settings::valid_module(&format!("app:{who}"))).then(|| who.to_string()))
                 .ok_or_else(|| format!("no running app called {who}"))?;
             let mut new = (**lock(&st.cfg)).clone();
+            let sorted =
+                new.hide.visible.contains(&bundle) || new.hide.hidden.contains(&bundle) || new.hide.always_hidden.contains(&bundle);
             new.hide.visible.retain(|b| *b != bundle);
             new.hide.always_hidden.retain(|b| *b != bundle);
             new.hide.hidden.retain(|b| *b != bundle);
@@ -4160,7 +4166,9 @@ async fn cli_action(app: &AppHandle, action: &str, arg: &str) -> Result<Value, S
                 "visible" => new.hide.visible.push(bundle),
                 "always-hidden" | "always_hidden" => new.hide.always_hidden.push(bundle),
                 "hidden" => new.hide.hidden.push(bundle),
-                _ => return Err("the section is visible, hidden or always-hidden".into()),
+                "forget" if sorted => {}
+                "forget" => return Err(format!("{bundle} is not in any section")),
+                _ => return Err("the section is visible, hidden, always-hidden or forget".into()),
             }
             apply_settings(app, &st, new)?;
         }
@@ -4387,7 +4395,8 @@ pub async fn dispatch(app: &AppHandle, cmd: &str, args: Value) -> Result<Value, 
                 ping_warn_ms: cfg.ping_warn_ms,
                 loss_warn_pct: cfg.loss_warn_pct,
                 loss_bad_pct: cfg.loss_bad_pct,
-                battery_low_pct: [cfg.alerts.battery_low, cfg.awake.low_battery].into_iter().find(|n| *n > 0).unwrap_or(20),
+                // The keep-awake end level is not a low-battery warning: only the alert's own level counts.
+                battery_low_pct: if cfg.alerts.battery_low > 0 { cfg.alerts.battery_low } else { 20 },
                 version: env!("CARGO_PKG_VERSION"),
                 awake: awake_on(&st),
                 awake_left: awake_left(&st),
