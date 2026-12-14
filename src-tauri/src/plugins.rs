@@ -17,7 +17,7 @@ use tauri::{
     image::Image,
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{TrayIcon, TrayIconBuilder},
-    AppHandle,
+    AppHandle, Wry,
 };
 
 const MAX_TREE: u64 = 8 * 1024 * 1024;
@@ -912,7 +912,7 @@ pub fn run_due(base: &Path) -> Result<Value, String> {
 }
 
 thread_local! {
-    static PLUGIN_TRAYS: RefCell<Vec<TrayIcon>> = const { RefCell::new(Vec::new()) };
+    static PLUGIN_TRAYS: RefCell<Vec<(String, TrayIcon)>> = const { RefCell::new(Vec::new()) };
     static PLUGIN_TRAY_SNAPSHOT: RefCell<String> = const { RefCell::new(String::new()) };
     static PLUGIN_LINK_TARGETS: RefCell<HashMap<String,String>> = RefCell::new(HashMap::new());
 }
@@ -926,82 +926,230 @@ fn safe_title(value: &str) -> String {
     value.chars().filter(|c| !c.is_control()).take(120).collect()
 }
 
-/// Synchronize xbar-style menu bar items from the plugin output snapshot. Call on the main thread.
-/// Snapshot comparison avoids tearing down and recreating native status items when output is stable.
-pub fn sync_trays(app: &AppHandle, list: &Value) -> tauri::Result<()> {
-    let plugins = list.as_array().cloned().unwrap_or_default();
-    let visible: Vec<Value> = plugins
-        .into_iter()
-        .filter(|p| {
-            p["enabled"].as_bool().unwrap_or(false)
-                && matches!(p["render"].as_str().unwrap_or("both"), "menu-bar" | "both")
-                && p["items"].as_array().is_some_and(|items| {
-                    items
-                        .iter()
-                        .any(|i| !i["separator"].as_bool().unwrap_or(false) && !safe_title(i["title"].as_str().unwrap_or("")).is_empty())
+/// Plugins whose first output line belongs on the menu bar, in plugin order.
+fn bar_plugins(list: &Value) -> Vec<Value> {
+    list.as_array()
+        .map(|plugins| {
+            plugins
+                .iter()
+                .filter(|p| {
+                    p["enabled"].as_bool().unwrap_or(false)
+                        && matches!(p["render"].as_str().unwrap_or("both"), "menu-bar" | "both")
+                        && p["items"].as_array().is_some_and(|items| {
+                            items.iter().any(|i| {
+                                !i["separator"].as_bool().unwrap_or(false)
+                                    && !safe_title(i["title"].as_str().unwrap_or("")).trim().is_empty()
+                            })
+                        })
                 })
+                .take(20)
+                // Only what the status item draws: run timings would make every refresh look
+                // like a change and rebuild the menu under the user's pointer.
+                .map(|p| {
+                    json!({
+                        "id": p["id"], "name": p["name"], "urlScheme": p["urlScheme"], "items": p["items"]
+                    })
+                })
+                .collect()
         })
-        .take(20)
-        .collect();
-    let snapshot = serde_json::to_string(&visible).unwrap_or_default();
-    let same = PLUGIN_TRAY_SNAPSHOT.with(|s| *s.borrow() == snapshot);
-    if same {
-        return Ok(());
+        .unwrap_or_default()
+}
+
+/// Tooltip text, dropdown menu, face image, and whether the face is a template (tints with
+/// the menu bar) — everything one plugin's status item needs.
+type TrayParts = (String, Menu<Wry>, Image<'static>, bool);
+
+/// Everything one plugin's status item needs: tooltip text, dropdown, and face.
+fn tray_parts(app: &AppHandle, id: &str, plugin: &Value) -> tauri::Result<Option<TrayParts>> {
+    let name = safe_title(plugin["name"].as_str().unwrap_or(id));
+    let Some(lines) = plugin["items"].as_array() else { return Ok(None) };
+    let Some(first) = lines
+        .iter()
+        .find(|line| !line["separator"].as_bool().unwrap_or(false) && !safe_title(line["title"].as_str().unwrap_or("")).trim().is_empty())
+    else {
+        return Ok(None);
+    };
+    let top = safe_title(first["title"].as_str().unwrap_or(""));
+    // A row may open http(s) or the one scheme this plugin declared, and nothing else.
+    let scheme = plugin["urlScheme"].as_str();
+    let menu = Menu::new(app)?;
+    menu.append(&MenuItem::new(app, &name, false, None::<&str>)?)?;
+    let mut ordinal = 0usize;
+    for (index, line) in lines.iter().enumerate() {
+        if line["separator"].as_bool().unwrap_or(false) {
+            menu.append(&PredefinedMenuItem::separator(app)?)?;
+            continue;
+        }
+        let title = safe_title(line["title"].as_str().unwrap_or(""));
+        if title.trim().is_empty() {
+            continue;
+        }
+        let href = line["options"]["href"].as_str().and_then(|v| safe_href(v, scheme));
+        let item_id = format!("plugin-link:{id}:{index}");
+        let item = MenuItem::with_id(app, &item_id, &title, href.is_some(), None::<&str>)?;
+        menu.append(&item)?;
+        if let Some(url) = href {
+            PLUGIN_LINK_TARGETS.with(|links| {
+                links.borrow_mut().insert(item_id, url);
+            });
+        }
+        ordinal += 1;
+        if ordinal >= 250 {
+            break;
+        }
     }
+    let face = crate::widget::compose(&[crate::widget::Part::Value { text: top.chars().take(24).collect(), reserve: "" }]);
+    let icon = Image::new_owned(face.rgba, face.w, face.h);
+    Ok(Some((name, menu, icon, face.template)))
+}
+
+/// Remove every plugin status item. Used when the whole layout has to be re-created.
+pub fn reset_trays(app: &AppHandle) {
     PLUGIN_TRAYS.with(|trays| {
-        for tray in trays.borrow_mut().drain(..) {
+        for (_, tray) in trays.borrow_mut().drain(..) {
             app.remove_tray_by_id(tray.id());
         }
     });
+    PLUGIN_TRAY_SNAPSHOT.with(|s| s.borrow_mut().clear());
     PLUGIN_LINK_TARGETS.with(|links| links.borrow_mut().clear());
-    for plugin in visible.iter().rev() {
-        let id = plugin["id"].as_str().unwrap_or("plugin");
-        let name = safe_title(plugin["name"].as_str().unwrap_or(id));
-        let Some(lines) = plugin["items"].as_array() else { continue };
-        let Some(first) = lines
-            .iter()
-            .find(|line| !line["separator"].as_bool().unwrap_or(false) && !safe_title(line["title"].as_str().unwrap_or("")).is_empty())
-        else {
-            continue;
-        };
-        let top = safe_title(first["title"].as_str().unwrap_or(""));
-        // A row may open http(s) or the one scheme this plugin declared, and nothing else.
-        let scheme = plugin["urlScheme"].as_str();
-        let menu = Menu::new(app)?;
-        menu.append(&MenuItem::new(app, &name, false, None::<&str>)?)?;
-        let mut ordinal = 0usize;
-        for (index, line) in lines.iter().enumerate() {
-            if line["separator"].as_bool().unwrap_or(false) {
-                menu.append(&PredefinedMenuItem::separator(app)?)?;
-                continue;
+}
+
+/// Remove one plugin's status item, leaving every other item alone.
+///
+/// Re-creating Top Frame's whole bar at once is what wedged macOS 27's menu bar agent, so
+/// `move <plugin> visible` changes exactly the item it was asked about. Returns whether an
+/// item was there to remove.
+pub fn remove_one(app: &AppHandle, id: &str) -> bool {
+    let tray = PLUGIN_TRAYS.with(|trays| {
+        let mut trays = trays.borrow_mut();
+        let pos = trays.iter().position(|(tid, _)| tid == id)?;
+        Some(trays.remove(pos).1)
+    });
+    let Some(tray) = tray else { return false };
+    app.remove_tray_by_id(tray.id());
+    // The rows of this plugin's dropdown go with it; other plugins keep their links.
+    let prefix = format!("plugin-link:{id}:");
+    PLUGIN_LINK_TARGETS.with(|links| links.borrow_mut().retain(|key, _| !key.starts_with(&prefix)));
+    true
+}
+
+/// Create (or re-create) one plugin's status item and nothing else. Call after `remove_one`
+/// and a short pause, so macOS sees one item go and one item arrive rather than a burst.
+///
+/// An item created while icon hiding is asserted is never placed (it has no window), so the
+/// hiding is lifted for the moment the item is made and put back once it is on the bar.
+pub fn place_one(app: &AppHandle, list: &Value, id: &str) -> tauri::Result<bool> {
+    let visible = bar_plugins(list);
+    let order: Vec<&str> = visible.iter().filter_map(|p| p["id"].as_str()).collect();
+    let Some(plugin) = visible.iter().find(|p| p["id"].as_str() == Some(id)) else { return Ok(false) };
+    let prefix = format!("plugin-link:{id}:");
+    PLUGIN_LINK_TARGETS.with(|links| links.borrow_mut().retain(|key, _| !key.starts_with(&prefix)));
+    let Some((name, menu, icon, template)) = tray_parts(app, id, plugin)? else { return Ok(false) };
+    let mode = crate::hide::mode();
+    let lifted = crate::hide::is_active();
+    if lifted {
+        crate::hide::deactivate();
+    }
+    let builder = TrayIconBuilder::with_id(format!("plugin-{id}"));
+    let builder = if template { builder.icon_templated(icon) } else { builder.icon(icon) };
+    let tray = match builder.tooltip(&name).menu(&menu).show_menu_on_left_click(true).build(app) {
+        Ok(tray) => tray,
+        Err(e) => {
+            if lifted {
+                crate::app::hide_after_placed(app, mode);
             }
-            let title = safe_title(line["title"].as_str().unwrap_or(""));
-            if title.is_empty() {
-                continue;
-            }
-            let href = line["options"]["href"].as_str().and_then(|v| safe_href(v, scheme));
-            let item_id = format!("plugin-link:{id}:{index}");
-            let item = MenuItem::with_id(app, &item_id, &title, href.is_some(), None::<&str>)?;
-            menu.append(&item)?;
-            if let Some(url) = href {
-                PLUGIN_LINK_TARGETS.with(|links| {
-                    links.borrow_mut().insert(item_id, url);
-                });
-            }
-            ordinal += 1;
-            if ordinal >= 250 {
-                break;
-            }
+            return Err(e);
         }
-        let face = crate::widget::compose(&[crate::widget::Part::Value { text: top.chars().take(24).collect(), reserve: "" }]);
-        let icon = Image::new_owned(face.rgba, face.w, face.h);
-        let builder = TrayIconBuilder::with_id(format!("plugin-{id}"));
-        let builder = if face.template { builder.icon_templated(icon) } else { builder.icon(icon) };
-        let tray = builder.tooltip(&name).menu(&menu).show_menu_on_left_click(true).build(app)?;
-        PLUGIN_TRAYS.with(|trays| trays.borrow_mut().push(tray));
+    };
+    PLUGIN_TRAYS.with(|trays| {
+        let mut trays = trays.borrow_mut();
+        trays.retain(|(tid, _)| tid != id);
+        let at = order
+            .iter()
+            .position(|other| *other == id)
+            .map(|mine| {
+                trays.iter().position(|(tid, _)| order.iter().position(|o| o == tid).unwrap_or(usize::MAX) > mine).unwrap_or(trays.len())
+            })
+            .unwrap_or(trays.len());
+        trays.insert(at, (id.to_string(), tray));
+    });
+    if lifted && mode != crate::hide::Mode::All {
+        crate::app::hide_after_placed(app, mode);
+    }
+    Ok(true)
+}
+
+/// Synchronize xbar-style menu bar items from the plugin output snapshot. Call on the main thread.
+/// Snapshot comparison avoids touching native status items when output is stable; when only text
+/// changed the items are updated in place, because macOS places a re-created item leftmost (under
+/// the overflow chevron). Creation order decides where an item lands: the newest item is the
+/// leftmost, so plugin items are created before Top Frame's own items to keep them on the visible
+/// side of the bar.
+pub fn sync_trays(app: &AppHandle, list: &Value) -> tauri::Result<()> {
+    let visible = bar_plugins(list);
+    let snapshot = serde_json::to_string(&visible).unwrap_or_default();
+    if PLUGIN_TRAY_SNAPSHOT.with(|s| *s.borrow() == snapshot) {
+        return Ok(());
+    }
+    PLUGIN_LINK_TARGETS.with(|links| links.borrow_mut().clear());
+    let mut wanted = Vec::new();
+    for plugin in &visible {
+        let id = plugin["id"].as_str().unwrap_or("plugin").to_string();
+        if let Some((name, menu, icon, template)) = tray_parts(app, &id, plugin)? {
+            wanted.push((id, (name, menu, icon, template)));
+        }
+    }
+    let reuse = PLUGIN_TRAYS.with(|trays| {
+        let trays = trays.borrow();
+        trays.len() == wanted.len() && trays.iter().zip(wanted.iter()).all(|((id, _), (want, _))| id == want)
+    });
+    // Items created while icons are hidden are never placed by macOS. Lift the hiding for the
+    // moment the new status items are made, then put it back once they are on the bar.
+    let mode = crate::hide::mode();
+    let lifted = crate::hide::is_active() && !reuse;
+    if lifted {
+        crate::hide::deactivate();
+    }
+    if reuse {
+        PLUGIN_TRAYS.with(|trays| {
+            let trays = trays.borrow();
+            for ((_, tray), (_, (name, menu, icon, template))) in trays.iter().zip(wanted) {
+                if template {
+                    tray.set_icon_templated(Some(icon))?;
+                } else {
+                    tray.set_icon(Some(icon))?;
+                }
+                tray.set_menu(Some(menu))?;
+                tray.set_tooltip(Some(name))?;
+            }
+            Ok::<(), tauri::Error>(())
+        })?;
+    } else {
+        reset_trays(app);
+        let mut built = Vec::new();
+        for (id, (name, menu, icon, template)) in wanted.into_iter().rev() {
+            let builder = TrayIconBuilder::with_id(format!("plugin-{id}"));
+            let builder = if template { builder.icon_templated(icon) } else { builder.icon(icon) };
+            let tray = builder.tooltip(&name).menu(&menu).show_menu_on_left_click(true).build(app)?;
+            built.push((id, tray));
+        }
+        // Stored in display order: the reuse check compares ids position by position.
+        built.reverse();
+        PLUGIN_TRAYS.with(|trays| *trays.borrow_mut() = built);
+        // Created last = leftmost = first into the overflow. Give the built-in items to macOS
+        // after the plugin items so the plugins keep the visible end of the bar.
+        crate::app::rebuild_own_bar(app);
     }
     PLUGIN_TRAY_SNAPSHOT.with(|s| *s.borrow_mut() = snapshot);
+    if lifted && mode != crate::hide::Mode::All {
+        crate::app::hide_after_placed(app, mode);
+    }
     Ok(())
+}
+
+/// Where macOS put each plugin status item, for diagnostics (`topframe plugin_rects`).
+pub fn rects() -> Vec<Value> {
+    PLUGIN_TRAYS.with(|trays| trays.borrow().iter().map(|(id, tray)| json!({"id": id, "rect": tray.rect().ok().flatten()})).collect())
 }
 
 /// Resolve only links validated during the latest tray synchronization.
@@ -1035,6 +1183,26 @@ mod tests {
         fs::write(source.join("probe.sh"), script).unwrap();
         crate::platform::proc::set_mode(source.join("probe.sh"), 0o700).unwrap();
         (root, source)
+    }
+
+    #[test]
+    fn bar_plugins_keeps_menu_bar_plugins_in_order() {
+        let list = json!([
+            {"id":"a","enabled":true,"render":"menu-bar","items":[{"title":"A1"}]},
+            {"id":"b","enabled":true,"render":"dropdown","items":[{"title":"B1"}]},
+            {"id":"c","enabled":false,"render":"both","items":[{"title":"C1"}]},
+            {"id":"d","enabled":true,"render":"both","items":[{"separator":true},{"title":"  "}]},
+            {"id":"e","enabled":true,"items":[{"title":"E1"}]}
+        ]);
+        let picked = bar_plugins(&list);
+        let ids: Vec<&str> = picked.iter().filter_map(|p| p["id"].as_str()).collect();
+        assert_eq!(ids, ["a", "e"]);
+    }
+
+    #[test]
+    fn bar_plugins_caps_the_number_of_status_items() {
+        let all: Vec<Value> = (0..25).map(|i| json!({"id":format!("p{i}"),"enabled":true,"items":[{"title":"x"}]})).collect();
+        assert_eq!(bar_plugins(&Value::Array(all)).len(), 20);
     }
 
     #[test]

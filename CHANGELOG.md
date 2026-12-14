@@ -4,6 +4,26 @@ Every release, newest first. **2.x is the current line**, starting with the firs
 is the macOS-only line (released at the time as 2.0.0–2.4.0 and renumbered). Everything before it is
 one block of 0.x releases.
 
+## Unreleased
+
+### Fixed
+
+- A plugin set to `render: "menu-bar"` (or `"both"`) drew nothing in the menu bar: the status
+  item was created but never placed, so the only sign of the plugin was an empty gap next to Top
+  Frame's own CPU, memory and ping items. The item is now created the way macOS expects — before
+  Top Frame's built-ins, and with icon hiding lifted for the moment it is made — so its first
+  output line shows in both light and dark menu bars, clipped to the item's width, and clicking it
+  opens the plugin's dropdown rows. A plugin title that is only whitespace is treated as empty
+  instead of producing an invisible item.
+- Plugin menu-bar items are only rebuilt when what they draw actually changes. Run timings and
+  other non-visual fields no longer count as a change, so the items are not torn down and
+  re-created on every refresh (which also moved them under the overflow chevron).
+- `topframe move` now accepts a plugin's id or name as well as an application, so
+  `topframe move <plugin> visible` brings a plugin's own menu bar item into the visible section.
+  Only that one item is removed and re-created — Top Frame's built-in items are left alone — and
+  disabling it or pointing it somewhere other than `visible` is reported instead of silently
+  doing nothing.
+
 ## 2.5.3
 
 ### Fixed
