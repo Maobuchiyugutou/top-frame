@@ -72,11 +72,12 @@
     plugin_install: ({ source }) => {
       const s = String(source).trim(), title = (w) => w ? w[0].toUpperCase() + w.slice(1) : "";
       let plugin;
-      if (s.startsWith("{")) { try { const j = JSON.parse(s); plugin = { id: j.id || "demo", name: j.name || "Plugin", enabled: false, refreshSeconds: j.refreshSeconds || 60, timeoutSeconds: j.timeoutSeconds || 5, render: j.render || "menu-bar", permissions: { network: false }, envKeys: [] }; } catch (_) {} }
+      if (s.startsWith("{")) { try { const j = JSON.parse(s); plugin = { id: j.id || "demo", name: j.name || "Plugin", enabled: false, refreshSeconds: j.refreshSeconds || 60, timeoutSeconds: j.timeoutSeconds || 5, render: j.render || "menu-bar", urlScheme: j.urlScheme, description: j.description, guide: j.guide, open: j.open, permissions: { network: false }, envKeys: j.environment || [] }; } catch (_) {} }
       if (!plugin) { const raw = s.startsWith("gallery:") ? s.slice(8) : s; const id = raw.split("/").pop() || "demo"; plugin = { id, name: id.split(/[-_]/).filter(Boolean).map(title).join(" ") || "Plugin", enabled: false, refreshSeconds: 60, timeoutSeconds: 5, render: "menu-bar", permissions: { network: false }, envKeys: [] }; }
       const old = pluginList.findIndex((item) => item.id === plugin.id); if (old >= 0) pluginList.splice(old, 1);
       pluginList.push(plugin); return plugin;
     },
+    plugin_open: () => null,
     plugin_remove: ({ id }) => { const i = pluginList.findIndex((item) => item.id === id); if (i < 0) return { __error: "unknown plugin" }; pluginList.splice(i, 1); return { removed: id }; },
     plugin_set_enabled: () => null, plugin_run: () => null, plugin_set_env: () => null,
     powerbank_get: () => powerbank, powerbank_set: ({ on }) => (powerbank = on),

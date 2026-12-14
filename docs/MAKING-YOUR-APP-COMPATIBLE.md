@@ -272,6 +272,11 @@ Another row | href=yourapp://open
 - `http` and `https` always work; a custom scheme works only if the manifest declares it in
   `urlScheme` (the generated bridge sets `urlScheme` to your code).
 
+The first row that carries an `href` also becomes the plugin's **Open** target in Top Frame's
+Settings, so a linked menu gets an Open button without any extra manifest field. A manifest can name
+its own `open` target instead, and add a `description` line and a `guide` link — see
+[PLUGINS.md](PLUGINS.md).
+
 ### If you need custom rows
 
 The generic bridge shows one line and a single "Open *App*" row. An app that wants a richer menu

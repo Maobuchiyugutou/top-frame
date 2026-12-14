@@ -80,10 +80,20 @@
       const toggle = el("input", ""); toggle.type = "checkbox"; toggle.checked = !!plugin.enabled; toggle.setAttribute("aria-label", `Enable ${plugin.name}`);
       toggle.addEventListener("change", async () => { const r = await call("plugin_set_enabled", { id: plugin.id, enabled: toggle.checked }); if (!callOk(r)) { toggle.checked = !toggle.checked; message.className = "msg err"; message.textContent = err(r); } else load(); });
       const label = el("label", "plugin-toggle"); label.append(toggle, document.createTextNode("Enabled")); top.append(title,label); item.append(top);
+      if (plugin.description) item.append(el("p", "plugin-desc", plugin.description));
       const meta = [];
       if (plugin.render) meta.push(`Display: ${plugin.render}`);
       meta.push(plugin.permissions && plugin.permissions.network ? "Network permission granted" : "Network blocked");
       item.append(el("p", "plugin-meta", meta.join(" · ")));
+      // A plugin can say where its "Open" button goes (its manifest `open`), or the first dropdown
+      // row that carries an href is used. If neither exists, there is nothing to open.
+      const hasOpen = !!plugin.open || (Array.isArray(plugin.items) && plugin.items.some((line) => line.options && line.options.href));
+      if (plugin.guide || hasOpen) {
+        const links = el("div", "plugin-links");
+        if (hasOpen) links.append(button("Open", async () => { message.className = "msg"; const r = await call("plugin_open", { id: plugin.id }); if (!callOk(r)) { message.className = "msg err"; message.textContent = err(r); } }));
+        if (plugin.guide) links.append(button("Guide", () => call("open_url", { url: plugin.guide })));
+        item.append(links);
+      }
       if (plugin.lastRunMs) item.append(el("p", "plugin-meta", `Last run ${new Date(plugin.lastRunMs).toLocaleString()} · ${plugin.durationMs || 0} ms · exit ${plugin.exitCode == null ? "timeout" : plugin.exitCode}${plugin.paused ? " · paused" : ""}`));
       if (plugin.stderr) { const details = el("details", "plugin-error"); details.append(el("summary", "", "Last stderr"), el("pre", "", plugin.stderr)); item.append(details); }
       if (["dashboard", "both"].includes(plugin.render) && Array.isArray(plugin.items) && plugin.items.length) { const preview = el("div", "plugin-output"); plugin.items.forEach((line) => preview.append(line.separator ? el("hr") : el("div", "", line.title || ""))); item.append(preview); }

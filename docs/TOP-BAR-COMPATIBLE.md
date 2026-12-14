@@ -67,6 +67,10 @@ The generated bridge already sets `render: "menu-bar"`, `refreshSeconds: 30`, `t
 and `urlScheme` = your code. There is no file for you to write and no code for a user to trust,
 because Top Frame generates the script, not you.
 
+If you ship your own plugin instead (below), you can also add a `description`, a `guide` link to your
+README, and an `open` target — Settings then shows your app's name with a one-line blurb, a **Guide**
+button, and an **Open** button. See [PLUGINS.md](PLUGINS.md).
+
 ## Getting listed
 
 `docs/COMPATIBLE-APPS.md` in this repository is the public list. Add one row — name, code, where to
