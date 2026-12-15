@@ -2,10 +2,10 @@ cask "top-frame" do
   version "2.6.1"
   sha256 "454e33f69cfdc68289deb1ce4e4d9ce8776c97777d73155eb1b6d4da437f2724"
 
-  url "https://github.com/OLLAMA123/top-frame/releases/download/v#{version}/Top-Frame-#{version}-macOS.dmg"
+  url "https://github.com/top-frame/top-frame/releases/download/v#{version}/Top-Frame-#{version}-macOS.dmg"
   name "Top Frame"
   desc "Hides menu bar icons and monitors system stats, network and ping"
-  homepage "https://github.com/OLLAMA123/top-frame"
+  homepage "https://github.com/top-frame/top-frame"
 
   livecheck do
     url :url
