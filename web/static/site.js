@@ -353,6 +353,18 @@ document.addEventListener('keydown', e => {
   const popOpen = v => { pop.classList.toggle('is-open', v); if (toggle) toggle.setAttribute('aria-expanded', String(v)); };
   const winOpen = v => win.classList.toggle('is-open', v);
 
+  // The dropdown is the app's real 396x756 popover; scale it with the desktop (which stands in
+  // for a 1440px-wide screen) so it keeps the app's true proportions instead of squashing.
+  const fitPop = () => {
+    const r = stage.getBoundingClientRect();
+    if (!r.width) return;
+    if (window.matchMedia('(max-width: 40rem)').matches) { stage.style.removeProperty('--pop-scale'); return; }
+    stage.style.setProperty('--pop-scale', Math.min(1, r.width / 1440).toFixed(4));
+  };
+  fitPop();
+  window.addEventListener('resize', fitPop);
+  if (window.ResizeObserver) new ResizeObserver(fitPop).observe(stage);
+
   // the Top Frame readings in the menu bar drop the dropdown down, like the real item
   if (toggle) toggle.addEventListener('click', () => popOpen(!pop.classList.contains('is-open')));
 
