@@ -126,6 +126,10 @@ right direction.
 - **Battery calibration — log it, remind when it's due** — [**#274**](https://github.com/top-frame/top-frame/issues/274).
   A charge limit keeps the pack off 100 %, so record the occasional full cycle and be reminded, with the
   run tracked for you rather than trusting memory.
+- **Battery advice — "should I let it drain?"** — [**#277**](https://github.com/top-frame/top-frame/issues/277).
+  The app measures wear but never advises. Say it plainly when the pack is parked hot at 100 % on the
+  adapter, and — on Macs too old for a charge limit — fall back to the habit: unplug once full, don't sit
+  at 100 % for days. Advice only; there is no active discharge.
 - **A local system DVR — "what happened at 14:32?"** — [**#267**](https://github.com/top-frame/top-frame/issues/267).
   Grow System history into a rolling day you can scrub.
 - **Layout presets — desk / travel / presentation** — [**#268**](https://github.com/top-frame/top-frame/issues/268).
