@@ -433,3 +433,43 @@ test("settings writes are serialized and closing flushes a pending edit", async 
   expect(result.settings.hide.always_hidden).toContain("com.tailscale.ipn.macos");
   expect(result.settings.hide.hidden).not.toContain("com.tailscale.ipn.macos");
 });
+
+test("dashboard tabs bind to their panels and navigate by keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 440, height: 700 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/index.html#mock");
+
+  const tablist = page.getByRole("tablist", { name: "Dashboard" });
+  await expect(tablist).toBeVisible();
+  const tabs = tablist.getByRole("tab");
+  await expect(tabs).toHaveCount(4);
+
+  const overview = tabs.nth(0);
+  await expect(overview).toHaveAttribute("aria-selected", "true");
+  await expect(overview).toHaveAttribute("aria-controls", "p-ov");
+  await expect(page.locator("#p-ov")).toHaveAttribute("role", "tabpanel");
+  await expect(page.locator("#p-ov")).toHaveAttribute("aria-labelledby", "tab-ov");
+  await expect(page.locator("#p-net")).toBeHidden();
+  await expect(page.locator("#p-proc")).toBeHidden();
+
+  await overview.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Network" })).toBeFocused();
+  await expect(page.locator("#p-net")).toBeVisible();
+  await expect(page.locator("#p-ov")).toBeHidden();
+
+  await page.keyboard.press("Meta+3");
+  await expect(tabs.nth(2)).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#p-proc")).toBeVisible();
+  await expect(page.locator("#p-net")).toBeHidden();
+
+  await page.keyboard.press("ArrowLeft");
+  await expect(overview).toHaveAttribute("aria-selected", "true");
+  await expect(overview).toBeFocused();
+  await expect(page.locator("#p-ov")).toBeVisible();
+  await expect(page.locator("#p-proc")).toBeHidden();
+  expect(errors).toEqual([]);
+});

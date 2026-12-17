@@ -477,11 +477,11 @@
     root.innerHTML = `<div class="app">
       <header class="hd">${brandLogo}<div class="ttl"><b>Top Frame</b><span id="sub">Starting…</span></div><button class="status off" id="status" title="Network details (2)"><i></i><span id="status-txt">…</span></button><button class="pinb" id="b-pin" title="Keep the dashboard open (⌘P)" aria-label="Keep the dashboard open" aria-pressed="false">${icon("pin")}</button><button class="pinb" id="b-cmd" title="Commands (⌘K)" aria-label="Commands">${icon("search")}</button></header>
       <nav class="seg" id="tabs" role="tablist" aria-label="Dashboard"><i class="thumb"></i>
-        <button role="tab" data-t="ov" class="on">${icon("gauge")}Overview</button>
-        <button role="tab" data-t="net">${icon("globe")}Network</button>
-        <button role="tab" data-t="proc">${icon("list")}Processes</button>
-        <button role="tab" data-t="tools">${icon("sliders")}Tools</button></nav>
-      <main><section class="pane on" id="p-ov"></section><section class="pane" id="p-net"></section><section class="pane" id="p-proc"></section><section class="pane" id="p-tools"></section></main>
+        <button id="tab-ov" role="tab" data-t="ov" class="on" aria-controls="p-ov" aria-selected="true">${icon("gauge")}Overview</button>
+        <button id="tab-net" role="tab" data-t="net" aria-controls="p-net">${icon("globe")}Network</button>
+        <button id="tab-proc" role="tab" data-t="proc" aria-controls="p-proc">${icon("list")}Processes</button>
+        <button id="tab-tools" role="tab" data-t="tools" aria-controls="p-tools">${icon("sliders")}Tools</button></nav>
+      <main><section id="p-ov" role="tabpanel" aria-labelledby="tab-ov" class="pane on"></section><section id="p-net" role="tabpanel" aria-labelledby="tab-net" class="pane"></section><section id="p-proc" role="tabpanel" aria-labelledby="tab-proc" class="pane"></section><section id="p-tools" role="tabpanel" aria-labelledby="tab-tools" class="pane"></section></main>
       <footer class="ft"><button class="btn" id="b-set">${icon("gear")}Settings</button><button class="btn" id="b-pause"></button><span class="sp"></span><button class="btn" id="b-quit">${icon("power")}Quit</button></footer><div class="toast" id="toast"></div></div>`;
     $("#tabs").style.setProperty("--tabs", TABS.length);
     $$("#tabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.t)));
