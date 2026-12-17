@@ -13,7 +13,7 @@ Short runbook for setting up Top Frame's first official social profile. Use only
 
 ## Platform check (Mastodon.social)
 
-Mastodon.social is relevant for open-source project updates and has public server rules. Before creating an account, confirm there is no existing official profile and read the current rules.
+Mastodon.social is the original Mastodon server, operated by Mastodon GmbH. Its public rules were reviewed for this runbook. Before creating an account, confirm there is no existing official profile and read the current rules. Create one official account only; do not create duplicates or use a personal account as the brand profile.
 
 - Check for existing profile: https://mastodon.social/@topframe (404 means no profile at that handle at check time).
 - Signup: https://mastodon.social/auth/sign_up
@@ -21,7 +21,7 @@ Mastodon.social is relevant for open-source project updates and has public serve
 - Terms: https://mastodon.social/terms-of-service
 - Privacy policy: https://mastodon.social/privacy-policy
 
-Observed rule constraints (review current text before posting): mark sexually explicit/violent media as sensitive; no hate/discrimination; no violence incitement; no harassment/doxxing/block evasion; no false or misleading information; attribute others' content and disclose generative AI use.
+Observed rule constraints (review current text before posting): mark sexually explicit/violent media as sensitive; no hate/discrimination; no violence incitement; no harassment, doxxing, block evasion, or dogpiling; no false or misleading information; attribute others' content and disclose generative AI use.
 
 ## Prepared public profile fields
 
