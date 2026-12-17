@@ -447,8 +447,15 @@ test("dashboard tabs bind to their panels and navigate by keyboard", async ({ pa
   await expect(tabs).toHaveCount(4);
 
   const overview = tabs.nth(0);
+  const network = tabs.nth(1);
+  const processes = tabs.nth(2);
+  const tools = tabs.nth(3);
   await expect(overview).toHaveAttribute("aria-selected", "true");
   await expect(overview).toHaveAttribute("aria-controls", "p-ov");
+  await expect(overview).toHaveAttribute("tabindex", "0");
+  await expect(network).toHaveAttribute("tabindex", "-1");
+  await expect(processes).toHaveAttribute("tabindex", "-1");
+  await expect(tools).toHaveAttribute("tabindex", "-1");
   await expect(page.locator("#p-ov")).toHaveAttribute("role", "tabpanel");
   await expect(page.locator("#p-ov")).toHaveAttribute("aria-labelledby", "tab-ov");
   await expect(page.locator("#p-net")).toBeHidden();
@@ -456,20 +463,41 @@ test("dashboard tabs bind to their panels and navigate by keyboard", async ({ pa
 
   await overview.focus();
   await page.keyboard.press("ArrowRight");
-  await expect(tabs.nth(1)).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tab", { name: "Network" })).toBeFocused();
+  await expect(network).toHaveAttribute("aria-selected", "true");
+  await expect(network).toHaveAttribute("tabindex", "0");
+  await expect(overview).toHaveAttribute("tabindex", "-1");
+  await expect(network).toBeFocused();
   await expect(page.locator("#p-net")).toBeVisible();
   await expect(page.locator("#p-ov")).toBeHidden();
 
+  // A shortcut selects a tab without moving focus; the next arrow starts from the focused tab.
   await page.keyboard.press("Meta+3");
-  await expect(tabs.nth(2)).toHaveAttribute("aria-selected", "true");
+  await expect(processes).toHaveAttribute("aria-selected", "true");
+  await expect(processes).toHaveAttribute("tabindex", "0");
+  await expect(network).toHaveAttribute("tabindex", "-1");
+  await expect(network).toBeFocused();
   await expect(page.locator("#p-proc")).toBeVisible();
   await expect(page.locator("#p-net")).toBeHidden();
 
-  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowRight");
+  await expect(processes).toBeFocused();
+  await expect(page.locator("#p-proc")).toBeVisible();
+
+  await page.keyboard.press("End");
+  await expect(tools).toHaveAttribute("aria-selected", "true");
+  await expect(tools).toBeFocused();
+  await expect(page.locator("#p-tools")).toBeVisible();
+  await expect(page.locator("#p-proc")).toBeHidden();
+
+  await page.keyboard.press("Home");
   await expect(overview).toHaveAttribute("aria-selected", "true");
   await expect(overview).toBeFocused();
   await expect(page.locator("#p-ov")).toBeVisible();
-  await expect(page.locator("#p-proc")).toBeHidden();
+  await expect(page.locator("#p-tools")).toBeHidden();
+
+  // The roving tab stop skips the other tabs and lands in the active panel.
+  await page.keyboard.press("Tab");
+  await expect(overview).not.toBeFocused();
+  expect(await page.evaluate(() => !!document.activeElement?.closest("#p-ov"))).toBe(true);
   expect(errors).toEqual([]);
 });
