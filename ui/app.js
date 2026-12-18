@@ -482,7 +482,7 @@
         <button id="tab-proc" role="tab" data-t="proc" aria-controls="p-proc" aria-selected="false" tabindex="-1">${icon("list")}Processes</button>
         <button id="tab-tools" role="tab" data-t="tools" aria-controls="p-tools" aria-selected="false" tabindex="-1">${icon("sliders")}Tools</button></nav>
       <main><section id="p-ov" role="tabpanel" aria-labelledby="tab-ov" class="pane on"></section><section id="p-net" role="tabpanel" aria-labelledby="tab-net" class="pane"></section><section id="p-proc" role="tabpanel" aria-labelledby="tab-proc" class="pane"></section><section id="p-tools" role="tabpanel" aria-labelledby="tab-tools" class="pane"></section></main>
-      <footer class="ft"><button class="btn" id="b-set">${icon("gear")}Settings</button><button class="btn" id="b-pause"></button><span class="sp"></span><button class="btn" id="b-quit">${icon("power")}Quit</button></footer><div class="toast" id="toast"></div></div>`;
+      <footer class="ft"><button class="btn" id="b-set">${icon("gear")}Settings</button><button class="btn" id="b-pause"></button><span class="sp"></span><button class="btn" id="b-quit">${icon("power")}Quit</button></footer><div class="toast" id="toast" role="status" aria-live="polite"></div></div>`;
     $("#tabs").style.setProperty("--tabs", TABS.length);
     $$("#tabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.t)));
     $("#b-set").addEventListener("click", () => call("open_settings"));
@@ -1639,7 +1639,8 @@
   async function pluginList(bust) {
     if (!bust && plugins.list && Date.now() - plugins.at < 8000) return plugins.list;
     const r = await call("plugin_list");
-    if (ok(r) && Array.isArray(r)) { plugins.list = r; plugins.at = Date.now(); }
+    plugins.at = Date.now(); // a failed read also waits 8 s, so an error never refetches and redraws every tick
+    if (ok(r) && Array.isArray(r)) plugins.list = r;
     return plugins.list || [];
   }
   // One row per enabled plugin: its name and one-line description, then the buttons a row click could
