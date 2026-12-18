@@ -316,8 +316,8 @@ duplicate submissions, no paid placement.
 | open-source-mac-os-apps | URL correction opened | https://github.com/serhii-londar/open-source-mac-os-apps/pull/3080 |
 | awesome-macOS | Not opened: GitHub refused the pull request (the list currently accepts pull requests from collaborators only). The entry below is ready if that changes. | — |
 
-Also open from earlier, not touched here and still pointing at the old `OLLAMA123` URLs:
-`guyzyl/awesome-macos-apps` and `gendotnew/macos-apps` ("Add Top Frame").
+Also open from earlier, links updated to `top-frame/top-frame` on 2026-12-17:
+https://github.com/guyzyl/awesome-macos-apps/pull/78 and https://github.com/gendotnew/macos-apps/pull/363.
 
 ### Ready entries (prepared 2026-12-17)
 
