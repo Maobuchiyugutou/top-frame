@@ -2033,7 +2033,8 @@
         rule("Swap used above", "0 = off", "swap_gb", "GB", 0, 512),
         row("Thermal throttling", "macOS slows the Mac down to cool it", onoff(A, "thermal")),
         row("Take a break", "After this long at the Mac; five minutes away resets it", choose([[0, "Off"], [20, "20 min"], [30, "30 min"], [45, "45 min"], [60, "1 h"], [90, "90 min"], [120, "2 h"]], A, "break_min"))),
-      group("Battery", rule("Battery below", "Only while on battery. 0 = off", "battery_low", "%", 0, 90), row("Battery full", "When it reaches 100% on the charger", onoff(A, "battery_full")), rule("Charged to", "On the charger, e.g. 80 with a charge limit. 0 = off", "battery_charged", "%", 0, 100)),
+      group("Battery", rule("Battery below", "Only while on battery. 0 = off", "battery_low", "%", 0, 90), row("Battery full", "When it reaches 100% on the charger", onoff(A, "battery_full")), rule("Charged to", "On the charger, e.g. 80 with a charge limit. 0 = off", "battery_charged", "%", 0, 100),
+        rule("Suggest a stretch on battery after", "Days on the charger at 95% or more, once per stretch. 0 = off", "drain_days", "days", 0, 30)),
       group("Network", rule("Average ping above", "0 = off", "ping_ms", "ms", 0, 5000), rule("Packet loss above", "0 = off", "loss_pct", "%", 0, 100),
         row("Network outage", "Every host stopped answering, and when it is back", onoff(A, "outage")), row("Captive portal", null, onoff(A, "captive")),
         rule("Data used today above", "Download and upload together, once a day. 0 = off", "data_gb", "GB", 0, 10000),
@@ -2632,6 +2633,8 @@
 
       acRows.replaceChildren(...kvEl([
         c ? ["On AC", `${c.ac_hours.toFixed(1)} h`] : null,
+        // The let-it-drain nudge (#279): advice only, and only once the pack has sat near full for days.
+        c && c.parked_hours >= 1 ? ["At 95%+ on AC", (c.parked_hours >= 48 ? `${(c.parked_hours / 24).toFixed(1)} days` : `${Math.round(c.parked_hours)} h`) + " in a row" + (c.parked_hours >= 72 ? " · a stretch on battery helps the pack" : "")] : null,
         c ? ["Daily average on AC", `${c.ac_hours_per_day.toFixed(1)} h`] : null,
         c ? ["Average AC power", `${c.avg_ac_w.toFixed(1)} W`] : null,
         c ? ["Energy on AC", `${c.energy_wh.toFixed(1)} Wh`] : null,

@@ -253,6 +253,7 @@ pub struct Sampler {
     /// Latest in-memory totals for a synchronous graceful-shutdown checkpoint.
     usage_checkpoint: Option<Arc<Mutex<history::Usage>>>,
     usage_saved: Instant,
+    usage_published: Instant,
     batt: Option<iokit::Battery>,
     cycles: cycles::Tracker,
     temps: Vec<Temp>,
@@ -498,6 +499,7 @@ impl Sampler {
             usage_path: usage_path.to_path_buf(),
             usage_checkpoint,
             usage_saved: Instant::now(),
+            usage_published: Instant::now(),
             batt: None,
             cycles: cycles::Tracker::new(usage_path.parent().unwrap_or(Path::new("."))),
             temps: vec![],
@@ -601,8 +603,11 @@ impl Sampler {
                 self.net_apps = crate::netapps::Tracker::default();
             }
         }
-        if usage_changed {
+        // The checkpoint is only read when the app quits, so a deep copy every 15 s (not every tick
+        // with traffic) is enough: at most 15 s of byte counts are missing from that final save.
+        if usage_changed && (new_day || self.usage_published.elapsed().as_secs() >= 15) {
             self.publish_usage_checkpoint();
+            self.usage_published = Instant::now();
         }
         if new_day || self.usage_saved.elapsed().as_secs() >= 300 {
             let _ = self.usage.save(&self.usage_path);

@@ -501,3 +501,12 @@ test("dashboard tabs bind to their panels and navigate by keyboard", async ({ pa
   expect(await page.evaluate(() => !!document.activeElement?.closest("#p-ov"))).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test("the let-it-drain nudge has a setting and a line on the Battery page", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Alerts" }).click();
+  await expect(page.getByText("Suggest a stretch on battery after")).toBeVisible();
+  await page.getByRole("button", { name: "Battery", exact: true }).first().click();
+  await expect(page.getByText("At 95%+ on AC")).toBeVisible();
+  await expect(page.getByText("3.5 days in a row · a stretch on battery helps the pack")).toBeVisible();
+});
