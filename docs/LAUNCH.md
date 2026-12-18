@@ -308,11 +308,22 @@ duplicate submissions, no paid placement.
 - **The website**: keep the existing pages current. Do not create duplicate landing pages for
   launch keywords.
 
-### Ready entries (prepared 2026-12-17, not submitted)
+### Submitted (2026-12-17, version 3.0.1)
 
-Checked 2026-12-17 against each list's README and contribution guide. Nothing here has been
-submitted. Star count at check time: 12. Any PR opened from these entries uses the project's
-authorized account, as stated at the top of this file.
+| List | Status | Link |
+| --- | --- | --- |
+| awesome-mac | Already open since 2026-12-12; links updated to `top-frame/top-frame` | https://github.com/jaywcjlove/awesome-mac/pull/5856 |
+| open-source-mac-os-apps | URL correction opened | https://github.com/serhii-londar/open-source-mac-os-apps/pull/3080 |
+| awesome-macOS | Not opened: GitHub refused the pull request (the list currently accepts pull requests from collaborators only). The entry below is ready if that changes. | — |
+
+Also open from earlier, not touched here and still pointing at the old `OLLAMA123` URLs:
+`guyzyl/awesome-macos-apps` and `gendotnew/macos-apps` ("Add Top Frame").
+
+### Ready entries (prepared 2026-12-17)
+
+Checked 2026-12-17 against each list's README and contribution guide. Star count at check time:
+12. See the table above for what was submitted. Any PR opened from these entries uses the
+project's authorized account, as stated at the top of this file.
 
 **awesome-mac** (`jaywcjlove/awesome-mac`): ready
 
