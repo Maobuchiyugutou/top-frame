@@ -2034,7 +2034,8 @@
         row("Thermal throttling", "macOS slows the Mac down to cool it", onoff(A, "thermal")),
         row("Take a break", "After this long at the Mac; five minutes away resets it", choose([[0, "Off"], [20, "20 min"], [30, "30 min"], [45, "45 min"], [60, "1 h"], [90, "90 min"], [120, "2 h"]], A, "break_min"))),
       group("Battery", rule("Battery below", "Only while on battery. 0 = off", "battery_low", "%", 0, 90), row("Battery full", "When it reaches 100% on the charger", onoff(A, "battery_full")), rule("Charged to", "On the charger, e.g. 80 with a charge limit. 0 = off", "battery_charged", "%", 0, 100),
-        rule("Suggest a stretch on battery after", "Days on the charger at 95% or more, once per stretch. 0 = off", "drain_days", "days", 0, 30)),
+        rule("Suggest a stretch on battery after", "Days on the charger at 95% or more, once per stretch. 0 = off", "drain_days", "days", 0, 30),
+        rule("Remind me to calibrate every", "Months after the date logged on the Battery page, once. 0 = off", "calibrate_months", "months", 0, 12)),
       group("Network", rule("Average ping above", "0 = off", "ping_ms", "ms", 0, 5000), rule("Packet loss above", "0 = off", "loss_pct", "%", 0, 100),
         row("Network outage", "Every host stopped answering, and when it is back", onoff(A, "outage")), row("Captive portal", null, onoff(A, "captive")),
         rule("Data used today above", "Download and upload together, once a day. 0 = off", "data_gb", "GB", 0, 10000),
@@ -2566,6 +2567,13 @@
     };
     limMsg.textContent = "Reading the charge limit…"; call("charge_get").then(drawLimit);
 
+    // Calibration (#274): a log of the last full cycle and an opt-in reminder (Alerts). Advice only.
+    const calRows = el("div", "kv");
+    const drawCal = () => { const day = S.alerts.calibrated_on; calRows.replaceChildren(...kvEl([["Last calibrated", day ? new Date(day + "T12:00").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "Not logged yet"]]).childNodes); };
+    const calBtn = btn("I calibrated today", () => { const t = new Date(); S.alerts.calibrated_on = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; save(); drawCal(); toast("Calibration logged"); });
+    const calib = group("Calibration", calRows, wrapEl("pill", calBtn), el("div", "sub", "Optional. A full run down and an uninterrupted charge to 100% keeps the percentage reading honest; it does not improve the battery's health, which macOS looks after itself. With a charge limit on, use Charge to 100% once for the cycle. A reminder lives under Alerts."));
+    drawCal();
+
     const draw = (d) => {
       const b = d && d.snap && d.snap.battery;
       const c = d && d.snap && d.snap.cycles;
@@ -2651,7 +2659,7 @@
       const d = await call("dash"); if (ok(d)) draw(d);
     }, 2000);
     call("dash").then((d) => ok(d) && draw(d));
-    return [charge, health, savings, ac, limit];
+    return [charge, health, savings, ac, limit, calib];
   }
 
   // System history and Plugins used to be dashboard tabs; they live here now.

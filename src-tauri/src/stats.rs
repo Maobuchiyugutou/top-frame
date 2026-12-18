@@ -357,12 +357,13 @@ pub fn ifaces() -> Vec<Iface> {
             // `ifa_data` is only a `struct if_data` for AF_LINK entries. Read the typed MTU
             // field only after checking the address family; the IPv4/IPv6 entries may carry
             // unrelated data pointers (or none at all).
-            let iname = std::ffi::CStr::from_ptr(a.ifa_name).to_string_lossy().into_owned();
             if family == libc::AF_LINK && !a.ifa_data.is_null() {
                 let data = &*a.ifa_data.cast::<libc::if_data>();
                 let mtu = data.ifi_mtu;
-                if mtu > 0 && mtu <= 65_535 && !mtus.iter().any(|(n, _)| n == &iname) {
-                    mtus.push((iname, mtu));
+                // Borrowed until kept: this loop runs every tick over every address entry.
+                let iname = std::ffi::CStr::from_ptr(a.ifa_name).to_string_lossy();
+                if mtu > 0 && mtu <= 65_535 && !mtus.iter().any(|(n, _)| n.as_str() == iname.as_ref()) {
+                    mtus.push((iname.into_owned(), mtu));
                 }
             }
             let ip = match family {

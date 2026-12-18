@@ -510,3 +510,14 @@ test("the let-it-drain nudge has a setting and a line on the Battery page", asyn
   await expect(page.getByText("At 95%+ on AC")).toBeVisible();
   await expect(page.getByText("3.5 days in a row · a stretch on battery helps the pack")).toBeVisible();
 });
+
+test("a battery calibration can be logged and has a reminder setting", async ({ page }) => {
+  await page.goto("/index.html#mock-settings");
+  await page.getByRole("button", { name: "Battery", exact: true }).first().click();
+  await expect(page.getByText("Not logged yet")).toBeVisible();
+  await page.getByRole("button", { name: "I calibrated today" }).click();
+  await expect(page.getByText("Not logged yet")).toHaveCount(0);
+  await expect(page.getByText(String(new Date().getFullYear()), { exact: false }).last()).toBeVisible();
+  await page.getByRole("button", { name: "Alerts" }).click();
+  await expect(page.getByText("Remind me to calibrate every")).toBeVisible();
+});

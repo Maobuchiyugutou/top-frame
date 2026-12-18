@@ -14,11 +14,20 @@ features of its own.**
   drop below 95 % starts it over). Set **Settings › Alerts › Suggest a stretch on battery after** to a
   number of days and it says so once per stretch — never at launch, never repeated. The Battery page
   shows the streak under *Time on AC*. Off by default; advice only, there is no active discharge.
+- **Battery calibration log and reminder** (first slice of
+  [#274](https://github.com/top-frame/top-frame/issues/274)). The Battery page has a **Calibration**
+  card with **I calibrated today**, and **Settings › Alerts › Remind me to calibrate every** (months,
+  off by default) reminds you once when the next one is due. The copy says plainly that calibration
+  keeps the percentage honest and does not improve battery health.
+- **Website guides** for keeping the Mac awake while an AI coding agent works, CPU and GPU
+  temperatures and fans, Wi-Fi and VPN status, and the pomodoro timer, plus a guides index and a
+  press kit with facts, descriptions, the icon and screenshots.
 
 ### Improved
 
 - The menu bar process no longer spawns `/sbin/route` every few seconds to find the VPN route: it
   re-reads it only when the network interfaces change, and at least once a minute.
+- Reading the network interfaces no longer allocates a name for every address entry on every tick.
 - Network byte totals are copied for the quit-time save every 15 s instead of on every tick with
   traffic.
 - The memory leak detector watches every process, not only the 12 largest, so a leak that slips out
