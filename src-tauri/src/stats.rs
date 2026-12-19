@@ -9,7 +9,6 @@ use std::{
     cmp::Reverse,
     collections::BinaryHeap,
     fs,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -1000,8 +999,8 @@ impl Walk<'_> {
                 continue;
             }
             if !meta.is_dir() {
-                total += meta.blocks() * 512;
-            } else if self.dev.is_none_or(|d| d == meta.dev()) {
+                total += allocated(&meta);
+            } else if self.dev.is_none_or(|d| Some(d) == volume(&meta)) {
                 let size = self.dir(&path);
                 total += size;
                 self.keep(path, size);
@@ -1020,10 +1019,35 @@ impl Walk<'_> {
     }
 }
 
+/// A fan that reads 0 rpm while its known minimum is above zero has stopped rather than idled.
+pub fn fans_stalled(fans: &[Fan]) -> bool {
+    fans.iter().any(|f| f.rpm == 0.0 && f.min > 0.0)
+}
+
+/// Bytes the file takes on disk (its blocks); the plain length where blocks are not reported.
+#[cfg(unix)]
+fn allocated(m: &fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::blocks(m) * 512
+}
+#[cfg(not(unix))]
+fn allocated(m: &fs::Metadata) -> u64 {
+    m.len()
+}
+
+/// The volume a path is on; `None` (walk everything) where it is not reported.
+#[cfg(unix)]
+fn volume(m: &fs::Metadata) -> Option<u64> {
+    Some(std::os::unix::fs::MetadataExt::dev(m))
+}
+#[cfg(not(unix))]
+fn volume(_: &fs::Metadata) -> Option<u64> {
+    None
+}
+
 /// The `n` largest folders under `root` by allocated size, from one walk. Only the folder's own
 /// volume is walked, so mount points and firmlinks are skipped.
 pub fn large_folders(root: &Path, n: usize, cancel: &AtomicBool) -> FolderScan {
-    let dev = fs::metadata(root).ok().map(|m| m.dev());
+    let dev = fs::metadata(root).ok().and_then(|m| volume(&m));
     let mut walk = Walk { dev, cancel, n, top: BinaryHeap::new(), scan: FolderScan::default() };
     walk.dir(root);
     let Walk { top, mut scan, .. } = walk;
@@ -1252,6 +1276,7 @@ mod tests {
         assert!(core_clusters(5, 4, 2).is_empty(), "counts that do not cover every core label nothing");
     }
 
+    #[cfg(unix)] // symlinks need privileges on Windows
     #[test]
     fn folder_walk_ranks_folders_and_skips_links() {
         let root = std::env::temp_dir().join(format!("topframe-folders-{}", std::process::id()));
