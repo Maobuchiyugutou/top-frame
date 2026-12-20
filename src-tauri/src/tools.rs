@@ -27,6 +27,7 @@ pub fn run_timeout(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
 /// Like `run_timeout`, but only a command that finished with exit status 0 counts: for actions,
 /// where a refusal or a timeout must not read as done.
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn run_ok(cmd: &str, args: &[&str], secs: u64) -> Option<String> {
     run_child(cmd, args, secs, false).filter(|r| r.code == Some(0)).map(|r| r.stdout)
 }
@@ -1035,6 +1036,7 @@ pub fn low_power_cancel(file: &std::path::Path) {
 }
 
 /// Picks up a timer `file` left by an earlier run or by sleep. A broken file is dropped.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn resume_low_power_timer(file: &std::path::Path) {
     let Ok(text) = std::fs::read_to_string(file) else { return };
     match serde_json::from_str::<Value>(&text).ok().and_then(|v| Some((v["until"].as_u64()?, v["previous"].as_bool()?))) {
@@ -1488,6 +1490,7 @@ mod tests {
         assert!(!v.contains("retest"), "{v}");
     }
 
+    #[cfg(unix)] // /usr/bin/true and /usr/bin/false
     #[test]
     fn lock_fails_as_an_error() {
         assert_eq!(lock_with("/usr/bin/true"), Ok("lock"));
@@ -1717,6 +1720,7 @@ mod tests {
         assert_eq!(update_tag(Some("v0.20.0-beta.2".into()), true, stable), Ok("v0.20.0-beta.2".to_string()));
     }
 
+    #[cfg(unix)] // /usr/bin/true and /usr/bin/false
     #[test]
     fn failing_power_actions_are_errors() {
         assert_eq!(pmset_action("/usr/bin/true", "sleepnow"), Ok("sleepnow"));
